@@ -144,16 +144,170 @@ void mostraTitoloMinigioco(StatoGioco stato) {
   display.display();
 }
 
+// =========================================================
+//   MINIGIOCO 1 - AEREO VS PALAZZO
+// =========================================================
+// Un palazzo stretto e alto sta al centro dello schermo.
+// - Pulsante SINISTRO (BTN1) -> un aereo parte da sinistra, altezza random,
+//   vola verso destra e si schianta contro il palazzo.
+// - Pulsante DESTRO (BTN2)   -> un aereo parte da destra, altezza random,
+//   vola verso sinistra e si schianta contro il palazzo.
+// Il palazzo non subisce mai danni, resta sempre uguale.
+// Dopo l'impatto: piccola esplosione a particelle, poi l'aereo sparisce.
+
+// ---- Geometria del palazzo ----
+const int BUILDING_X = 59;   // bordo sinistro del palazzo
+const int BUILDING_Y = 14;   // bordo superiore del palazzo
+const int BUILDING_W = 10;   // larghezza
+const int BUILDING_H = 50;   // altezza (arriva fino in fondo allo schermo, 14+50=64)
+
+// ---- Stato interno dell'aereo ----
+enum StatoAereo { AEREO_IDLE, AEREO_VOLA, AEREO_ESPLODE };
+StatoAereo statoAereo1 = AEREO_IDLE;
+
+// Chiamata dalla macchina a stati globale ogni volta che si cambia minigioco:
+// resetta l'aereo così non resta a metà volo se si torna su questo minigioco.
 void resetMinigiochi() {
-  // TODO: reset variabili specifiche quando implementeremo i giochi
+  statoAereo1 = AEREO_IDLE;
 }
 
-// =========================================================
-//   PLACEHOLDER DEI 4 MINIGIOCHI
-// =========================================================
+int aereoX = 0;
+int aereoY = 0;
+int aereoDir = 0;              // -1 = vola verso sinistra, +1 = vola verso destra
+unsigned long aereoUltimoMove = 0;
+const unsigned long AEREO_INTERVALLO_MS = 25; // ogni quanto si sposta l'aereo (ms)
+const int AEREO_VELOCITA_PX = 4;              // pixel per spostamento
+
+int esplosioneX = 0;
+int esplosioneY = 0;
+unsigned long esplosioneInizio = 0;
+const unsigned long ESPLOSIONE_DURATA = 450; // ms totali di animazione esplosione
+
+// Limite di frame-rate per il disegno del minigioco (evita di ridisegnare troppo spesso)
+unsigned long ultimoFrameM1 = 0;
+const unsigned long FRAME_INTERVAL_M1 = 25;
 
 void loopMinigioco1() {
-  // TODO: logica minigioco 1
+  unsigned long ora = millis();
+  if (ora - ultimoFrameM1 < FRAME_INTERVAL_M1) return;
+  ultimoFrameM1 = ora;
+
+  gestisciInputAereo();
+  aggiornaAereo(ora);
+  disegnaScenaAereo();
+}
+
+// Legge i pulsanti e fa partire un aereo sul fronte di discesa (pressione),
+// solo se non c'è già un aereo in volo/esplosione e se non sono premuti entrambi
+// insieme (quel caso è gestito dalla macchina a stati globale per cambiare minigioco).
+void gestisciInputAereo() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+
+  bool btn1 = digitalRead(BTN1_PIN); // sinistro
+  bool btn2 = digitalRead(BTN2_PIN); // destro
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+
+  if (!entrambiPremuti && statoAereo1 == AEREO_IDLE) {
+    if (prevBtn1 == HIGH && btn1 == LOW) {
+      avviaAereo(+1); // da sinistra, vola verso destra
+    } else if (prevBtn2 == HIGH && btn2 == LOW) {
+      avviaAereo(-1); // da destra, vola verso sinistra
+    }
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+// direzione: +1 = spawna a sinistra e vola verso destra
+//            -1 = spawna a destra e vola verso sinistra
+void avviaAereo(int direzione) {
+  aereoDir = direzione;
+  aereoX = (direzione == +1) ? -6 : 133; // parte appena fuori dal bordo schermo
+  aereoY = random(8, 58);                // altezza random
+  aereoUltimoMove = millis();
+  statoAereo1 = AEREO_VOLA;
+}
+
+void avviaEsplosione(int x, int y) {
+  esplosioneX = x;
+  esplosioneY = y;
+  esplosioneInizio = millis();
+  statoAereo1 = AEREO_ESPLODE;
+}
+
+void aggiornaAereo(unsigned long ora) {
+  if (statoAereo1 == AEREO_VOLA) {
+    if (ora - aereoUltimoMove < AEREO_INTERVALLO_MS) return;
+    aereoUltimoMove = ora;
+
+    aereoX += aereoDir * AEREO_VELOCITA_PX;
+
+    if (aereoDir == +1 && aereoX >= BUILDING_X - 2) {
+      // schianto sul lato sinistro del palazzo
+      avviaEsplosione(BUILDING_X, aereoY);
+    } else if (aereoDir == -1 && aereoX <= BUILDING_X + BUILDING_W + 2) {
+      // schianto sul lato destro del palazzo
+      avviaEsplosione(BUILDING_X + BUILDING_W, aereoY);
+    } else if (aereoX < -20 || aereoX > 148) {
+      // sicurezza: se per qualche motivo non collide, evita che resti bloccato
+      statoAereo1 = AEREO_IDLE;
+    }
+  } else if (statoAereo1 == AEREO_ESPLODE) {
+    if (ora - esplosioneInizio >= ESPLOSIONE_DURATA) {
+      statoAereo1 = AEREO_IDLE;
+    }
+  }
+}
+
+void disegnaScenaAereo() {
+  display.clearDisplay();
+
+  // Palazzo: rettangolo stretto e alto al centro
+  display.fillRect(BUILDING_X, BUILDING_Y, BUILDING_W, BUILDING_H, SSD1306_WHITE);
+
+  if (statoAereo1 == AEREO_VOLA) {
+    disegnaAereo(aereoX, aereoY, aereoDir);
+  } else if (statoAereo1 == AEREO_ESPLODE) {
+    disegnaEsplosione(esplosioneX, esplosioneY, millis() - esplosioneInizio);
+  }
+
+  display.display();
+}
+
+// Disegna un piccolo aereo stilizzato che punta nella direzione di volo
+void disegnaAereo(int x, int y, int dir) {
+  if (dir > 0) {
+    // punta verso destra
+    display.drawFastHLine(x - 6, y, 6, SSD1306_WHITE);
+    display.drawLine(x, y, x - 4, y - 3, SSD1306_WHITE);
+    display.drawLine(x, y, x - 4, y + 3, SSD1306_WHITE);
+  } else {
+    // punta verso sinistra
+    display.drawFastHLine(x, y, 6, SSD1306_WHITE);
+    display.drawLine(x, y, x + 4, y - 3, SSD1306_WHITE);
+    display.drawLine(x, y, x + 4, y + 3, SSD1306_WHITE);
+  }
+}
+
+// Piccola esplosione a particelle che si allontanano dal punto di impatto
+void disegnaEsplosione(int cx, int cy, unsigned long trascorso) {
+  static const int8_t dir8[8][2] = {
+    {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+    {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+  };
+
+  int raggio = 1 + (int)(trascorso / 60); // cresce nel tempo
+  if (raggio > 9) raggio = 9;
+
+  for (int i = 0; i < 8; i++) {
+    int px = cx + dir8[i][0] * raggio;
+    int py = cy + dir8[i][1] * raggio;
+    if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
+      display.drawPixel(px, py, SSD1306_WHITE);
+    }
+  }
 }
 
 void loopMinigioco2() {
