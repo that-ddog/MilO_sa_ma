@@ -1,0 +1,99 @@
+Minigioco 1
+"SIMULA_TORR"
+-aggiungere counter di aerei in basso a destra
+-aggiungere secondo palazzo
+
+
+
+
+
+
+
+Minigioco 2
+"PENTAGON DIAL"
+-aggiungere pentagono
+-aggiungere la combinazione
+-appurare l'obamium
+-aggiungere l'obamium
+
+
+
+
+
+
+Minigioco 3
+"BUSH HUNT"
+griglia con 6 bushes tipo che magari si muovono un po' per dare l'idea che siano davvero dei cespugli, tu ne scegli uno con il tasto destro e lo selezioni con il tasto sinistro.
+se è quello sbagliato semplicemente scompare e non lo puoi più selezionare, se è quello giusto invece scompare tutto e compare a schermo solo l'immagine
+magari immagine a destra e a sinistra la scritta "YOU FOUND HIM"
+
+
+
+
+
+
+Minigioco 4
+"911 DOME"
+
+Praticamente sulla destra (ad occupare poco meno della seconda metà dello schermo) si vedono i due palazzi alti e questa volta un palazzo piccolo in mezzo a loro, basso poco più della metà di quelli alti.
+
+C'è inoltre una linea tratteggiata verticale a circa 1/3 dello schermo 
+(da sinistra).
+
+Il concetto è che da sinistra partono gli aerei (4 in totale) a velocità variabile e traiettoria pure.
+se riesci a premere un pulsante qualsiasi nel momento in cui l'aereo passa in corrispondenza della linea verticale l'aereo esplode, ma occhio che hai solo 4 proiettili.
+
+Quando parte un aereo, se lo prendi in tempo lo abbatti e c'è una semplice animazione di particelle e scompare, altrimenti se passa la linea sbatte ai palazzi e c'è una grossa animazione in cui tutti e tre hanno particelle di esplosione attorno, poi si trasformano tutti in un unica montagna di detriti ed esce la scritta "GAME OVER".
+
+Se distruggi invece tutti gli aerei esce la scritta "YOU WON" ma comunque si distrugge solo il palazzo al centro basso, lasciando intatti gli altri due.
+
+Per quanto riguarda la variabilità della velocità degli aerei, tutti e quattro con velocità e traiettorie diverse, le possibilità sono:
+1: "lento e dritto" 
+2: "veloce e con andamento sinusoidale" 
+3: "veloce e in picchiata (o semplicemente in discesa)" 
+4: "dritto e velocissimo"
+
+Questi sono i 4 aerei che spawnano durante la partita, compaiono in ordine casuale ma sempre tutti e 4.
+
+Il lento e dritto e quello dritto e velocissimo compaiono ad altezza casuale, tanto vanno dritti; gli altri invece sono fissi: per ogni partita avranno la stessa traiettoria, cambia soltanto l'ordine di uscita.
+
+Hai sempre in basso a sinistra o in basso a destra il counter dei proiettili, solo 4 eh, e ad ogni sparo ne sprechi uno a prescindere se colpisci o no. Quindi se non sai giocare e spari a caso inevitabilmente arriverà un aereo ai palazzi.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
