@@ -59,6 +59,10 @@ bool statoAppenaCambiato = true;  // per mostrare "MINIGIOCO #" una volta sola
 unsigned long ultimoCambioStato = 0;
 const unsigned long DEBOUNCE_CAMBIO_STATO = 400; // ms
 
+// Dichiarata qui (in cima) perché usata da resetMinigiochi() più sotto;
+// la logica/uso vero e proprio è nella sezione MINIGIOCO 2 - PENTAGON DIAL.
+unsigned long pentagonUltimoAggiornamento = 0;
+
 // =========================================================
 //                      SETUP
 // =========================================================
@@ -135,12 +139,32 @@ void gestisciCambioStato() {
   }
 }
 
+// Nomi mostrati a schermo per ogni minigioco (modifica pure qui quando li rinomini)
+const char* nomiMinigiochi[NUM_MINIGIOCHI] = {
+  "MINIGIOCO 1",
+  "PENTAGON DIAL",
+  "BUSH HUNT",
+  "MINIGIOCO 4"
+};
+
 void mostraTitoloMinigioco(StatoGioco stato) {
   display.clearDisplay();
-  display.setTextSize(2);
-  display.setCursor(10, 20);
-  display.print(F("MINIGIOCO "));
-  display.print((int)stato + 1);
+
+  const char* nome = nomiMinigiochi[(int)stato];
+  int lunghezza = strlen(nome);
+
+  // Se il nome è lungo (es. "PENTAGON DIAL") uso un testo più piccolo per farlo stare a schermo
+  int dimensioneTesto = (lunghezza > 11) ? 1 : 2;
+  display.setTextSize(dimensioneTesto);
+
+  int larghezzaCarattere = 6 * dimensioneTesto; // ogni carattere ~6px * fattore di scala
+  int larghezzaTotale = larghezzaCarattere * lunghezza;
+  int x = (SCREEN_WIDTH - larghezzaTotale) / 2;
+  if (x < 0) x = 0;
+  int y = (dimensioneTesto == 2) ? 24 : 28;
+
+  display.setCursor(x, y);
+  display.print(nome);
   display.display();
 }
 
@@ -169,6 +193,12 @@ StatoAereo statoAereo1 = AEREO_IDLE;
 // resetta l'aereo così non resta a metà volo se si torna su questo minigioco.
 void resetMinigiochi() {
   statoAereo1 = AEREO_IDLE;
+
+  // Non azzeriamo i contatori dei giri del pentagono (pentagonGiriOrario/Antiorario):
+  // devono restare validi per tutta la sessione, servono per gli easter egg futuri.
+  // Azzeriamo solo il riferimento del tempo, per evitare un salto di rotazione
+  // dovuto al tempo passato su un altro minigioco.
+  pentagonUltimoAggiornamento = 0;
 }
 
 int aereoX = 0;
@@ -310,8 +340,93 @@ void disegnaEsplosione(int cx, int cy, unsigned long trascorso) {
   }
 }
 
+// =========================================================
+//   MINIGIOCO 2 - PENTAGON DIAL
+// =========================================================
+// Un pentagono regolare (punta verso l'alto) al centro dello schermo.
+// - Tieni premuto il pulsante DESTRO (BTN2) -> ruota in senso orario.
+// - Tieni premuto il pulsante SINISTRO (BTN1) -> ruota in senso antiorario.
+// In apparenza è solo un'animazione, ma ogni giro completo (360°) in una
+// direzione o nell'altra viene contato in silenzio (nessun numero a schermo).
+// Questi contatori serviranno più avanti per gli easter egg stile "combinazione
+// di cassaforte" (es. "gira N volte a destra, poi M volte a sinistra...").
+// NB: i contatori NON vengono azzerati quando si cambia minigioco e si torna
+// indietro: restano validi per tutta la sessione di accensione.
+
+const int PENTAGON_CX = 64;   // centro orizzontale schermo
+const int PENTAGON_CY = 36;   // leggermente sotto il centro verticale (lascia spazio al titolo iniziale)
+const int PENTAGON_R = 22;    // raggio del pentagono
+const float PENTAGON_VELOCITA_GRADI_SEC = 360.0; // velocità di rotazione (gradi al secondo)
+
+float pentagonAngolo = 0;                 // angolo corrente di disegno (gradi, può crescere/scendere senza limiti)
+// pentagonUltimoAggiornamento è dichiarata in cima al file (serve anche a resetMinigiochi())
+
+// ---- Contatori nascosti (per gli easter egg futuri) ----
+float pentagonRotazioneParziale = 0; // accumulo gradi dall'ultimo giro completo
+int pentagonGiriOrario = 0;          // numero di giri completi orari fatti finora
+int pentagonGiriAntiorario = 0;      // numero di giri completi antiorari fatti finora
+
 void loopMinigioco2() {
-  // TODO: logica minigioco 2
+  unsigned long ora = millis();
+  if (pentagonUltimoAggiornamento == 0) pentagonUltimoAggiornamento = ora;
+
+  float dt = (ora - pentagonUltimoAggiornamento) / 1000.0;
+  pentagonUltimoAggiornamento = ora;
+
+  gestisciInputPentagono(dt);
+  disegnaPentagono();
+}
+
+void gestisciInputPentagono(float dt) {
+  bool btnSinistro = (digitalRead(BTN1_PIN) == LOW);
+  bool btnDestro = (digitalRead(BTN2_PIN) == LOW);
+  bool entrambiPremuti = (btnSinistro && btnDestro);
+
+  if (entrambiPremuti) return; // gestito dalla macchina a stati globale (cambio minigioco)
+
+  float delta = PENTAGON_VELOCITA_GRADI_SEC * dt;
+
+  if (btnDestro) {
+    ruotaPentagono(delta);       // orario
+  } else if (btnSinistro) {
+    ruotaPentagono(-delta);      // antiorario
+  }
+}
+
+// Aggiorna l'angolo di disegno e i contatori nascosti dei giri completi
+void ruotaPentagono(float delta) {
+  pentagonAngolo += delta;
+  pentagonRotazioneParziale += delta;
+
+  while (pentagonRotazioneParziale >= 360.0) {
+    pentagonRotazioneParziale -= 360.0;
+    pentagonGiriOrario++;
+    // TODO (futuro): qui andrà la logica di controllo combinazione/easter egg
+  }
+  while (pentagonRotazioneParziale <= -360.0) {
+    pentagonRotazioneParziale += 360.0;
+    pentagonGiriAntiorario++;
+    // TODO (futuro): qui andrà la logica di controllo combinazione/easter egg
+  }
+}
+
+void disegnaPentagono() {
+  display.clearDisplay();
+
+  int vx[5], vy[5];
+  for (int i = 0; i < 5; i++) {
+    float gradi = -90 + i * 72 + pentagonAngolo; // -90 = punta verso l'alto
+    float rad = gradi * PI / 180.0;
+    vx[i] = PENTAGON_CX + (int)round(PENTAGON_R * cos(rad));
+    vy[i] = PENTAGON_CY + (int)round(PENTAGON_R * sin(rad));
+  }
+
+  for (int i = 0; i < 5; i++) {
+    int successivo = (i + 1) % 5;
+    display.drawLine(vx[i], vy[i], vx[successivo], vy[successivo], SSD1306_WHITE);
+  }
+
+  display.display();
 }
 
 void loopMinigioco3() {
