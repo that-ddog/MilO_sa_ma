@@ -1,0 +1,15 @@
+crei la repo online
+
+poi cloni la cartella della repo sul desktop da terminale 
+cd Desktop
+git clone https://github.com/that-ddog/MilO_sa_ma.git
+
+ora hai un portale dalla repo al tuo desktop, fai quello che vuoi
+
+per salvare nell'hub:
+git add . 
+(Questo dice a Git "tieni traccia di tutti i file nuovi/modificati")
+git commit -m "Aggiunto minigioco 1: aereo vs palazzo"
+(Questo crea uno "scatto" salvato localmente, con un messaggio che ti ricorda cosa hai fatto. Puoi cambiare il testo tra virgolette con quello che preferisci.)
+git push
+(Questo carica il commit su GitHub, rendendolo visibile online nella repo.)
