@@ -70,9 +70,13 @@ unsigned long pentagonUltimoAggiornamento = 0;
 
 // Variabili dell'easter egg del pentagono, dichiarate qui per lo stesso motivo
 // (usate da resetMinigiochi()); logica vera e propria nella sezione MINIGIOCO 2.
-int eggStato = 0;
-int eggContaSinistra = 0;
-int eggContaDestra = 0;
+// streakSinistra/streakDestra NON hanno un tetto: contano quanti giri consecutivi
+// sono stati fatti in quella direzione, senza mai troncarsi, così qualunque
+// easter egg futuro basato su un numero preciso di giri (anche "il 10°", "il 15°"...)
+// può leggerli senza perdere precisione.
+int streakSinistra = 0;                    // giri consecutivi a sinistra in corso
+int streakDestra = 0;                      // giri consecutivi a destra in corso
+int ultimoStreakSinistraPrimaDiDestra = 0; // quanti erano i giri a sinistra appena prima che iniziasse la serie a destra
 bool easterEgg1Attivo = false;
 
 // =========================================================
@@ -234,9 +238,9 @@ void resetMinigiochi() {
 
   // Easter egg #1: ad ogni cambio di minigioco si azzera la combo e si nasconde
   // l'immagine, così tornando su Pentagon Dial si può ritentare da capo.
-  eggStato = 0;
-  eggContaSinistra = 0;
-  eggContaDestra = 0;
+  streakSinistra = 0;
+  streakDestra = 0;
+  ultimoStreakSinistraPrimaDiDestra = 0;
   easterEgg1Attivo = false;
 }
 
@@ -406,9 +410,8 @@ int pentagonGiriOrario = 0;          // numero di giri completi orari fatti fino
 int pentagonGiriAntiorario = 0;      // numero di giri completi antiorari fatti finora
 
 // ---- EASTER EGG #1: 9 giri a sinistra di fila, poi 11 a destra di fila ----
-// Stato: 0 = in attesa dell'inizio sequenza, 1 = sto contando i giri a sinistra,
-//        2 = i 9 sinistra sono completi, sto contando i giri a destra
-// (eggStato, eggContaSinistra, eggContaDestra, easterEgg1Attivo dichiarate in cima al file)
+// (streakSinistra, streakDestra, ultimoStreakSinistraPrimaDiDestra, easterEgg1Attivo
+//  dichiarate in cima al file — vedi registraGiro() e controllaEasterEgg1() sotto)
 
 void loopMinigioco2() {
   if (easterEgg1Attivo) {
@@ -451,64 +454,49 @@ void ruotaPentagono(float delta) {
   while (pentagonRotazioneParziale >= 360.0) {
     pentagonRotazioneParziale -= 360.0;
     pentagonGiriOrario++;
-    controllaComboEasterEgg(+1); // +1 = giro completo a destra (orario)
+    registraGiro(+1); // +1 = giro completo a destra (orario)
   }
   while (pentagonRotazioneParziale <= -360.0) {
     pentagonRotazioneParziale += 360.0;
     pentagonGiriAntiorario++;
-    controllaComboEasterEgg(-1); // -1 = giro completo a sinistra (antiorario)
+    registraGiro(-1); // -1 = giro completo a sinistra (antiorario)
   }
 }
 
-// Verifica la sequenza "9 giri a sinistra di fila, poi 11 a destra di fila".
-// Qualunque deviazione dal pattern esatto fa ripartire il conteggio da zero.
-void controllaComboEasterEgg(int direzione) {
+// Aggiorna gli streak consecutivi (senza tetto) ogni volta che si completa un giro.
+// Questa funzione è generica: qualunque easter egg futuro basato sul numero di
+// giri consecutivi in una direzione può leggere streakSinistra/streakDestra da qui,
+// aggiungendo il proprio controllo senza toccare questa logica di base.
+void registraGiro(int direzione) {
   if (direzione == -1) {
     // giro a sinistra
-    if (eggStato == 2) {
-      // eravamo già nella fase "destra" ma è arrivato un giro a sinistra: pattern rotto, si ricomincia
-      eggContaSinistra = 1;
-      eggContaDestra = 0;
-      eggStato = 1;
-      return;
-    }
-
-    eggContaSinistra++;
-    eggStato = 1;
-    if (eggContaSinistra > 9) {
-      // troppi giri a sinistra: il tentativo corrente è fallito, ma potrebbe essere
-      // l'inizio di un nuovo tentativo, quindi ricomincio a contare da questo giro
-      eggContaSinistra = 1;
-    }
+    streakDestra = 0;       // la serie a destra (se c'era) si interrompe
+    streakSinistra++;       // continua a salire, senza limiti
   } else {
     // giro a destra
-    if (eggStato == 1 && eggContaSinistra == 9) {
-      // le 9 sinistre sono complete: inizia la fase destra
-      eggStato = 2;
-      eggContaDestra = 1;
-    } else if (eggStato == 2) {
-      eggContaDestra++;
-    } else {
-      // giro a destra senza aver completato prima le 9 sinistre: pattern non valido
-      eggStato = 0;
-      eggContaSinistra = 0;
-      eggContaDestra = 0;
-      return;
+    if (streakSinistra > 0 && streakDestra == 0) {
+      // primo giro a destra dopo una serie a sinistra: memorizzo quanti erano stati
+      ultimoStreakSinistraPrimaDiDestra = streakSinistra;
     }
+    streakSinistra = 0;     // la serie a sinistra si interrompe
+    streakDestra++;         // continua a salire, senza limiti
+  }
 
-    if (eggStato == 2 && eggContaDestra == 11) {
-      attivaEasterEgg1(); // COMBO COMPLETATA!
-    } else if (eggStato == 2 && eggContaDestra > 11) {
-      // superato il numero esatto: tentativo fallito, si riparte da zero
-      eggStato = 0;
-      eggContaSinistra = 0;
-      eggContaDestra = 0;
-    }
+  controllaEasterEgg1();
+  // TODO (futuro): eventuali altri controlli per nuovi easter egg vanno qui,
+  // leggendo streakSinistra / streakDestra / ultimoStreakSinistraPrimaDiDestra.
+}
+
+// EASTER EGG #1: esattamente 9 giri a sinistra di fila, seguiti da esattamente
+// 11 giri a destra di fila. Si attiva nel preciso istante in cui il pattern si completa.
+void controllaEasterEgg1() {
+  if (ultimoStreakSinistraPrimaDiDestra == 9 && streakDestra == 11) {
+    attivaEasterEgg1();
   }
 }
 
 // Attiva la schermata easter egg: resterà finché non si cambia minigioco
-// (il reset di eggStato/contatori e di easterEgg1Attivo avviene in resetMinigiochi())
+// (il reset di streak/contatori e di easterEgg1Attivo avviene in resetMinigiochi())
 void attivaEasterEgg1() {
   easterEgg1Attivo = true;
 }
