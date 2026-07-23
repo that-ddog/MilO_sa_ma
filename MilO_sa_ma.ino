@@ -43,8 +43,8 @@ extern const unsigned char obama_obamu[];
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ---------- CONFIGURAZIONE PULSANTI ----------
-#define BTN1_PIN 4
-#define BTN2_PIN 5
+#define BTN1_PIN 0
+#define BTN2_PIN 21
 
 // ---------- NUMERO DI MINIGIOCHI ----------
 #define NUM_MINIGIOCHI 4
@@ -99,7 +99,7 @@ void setup() {
   display.setCursor(0, 0);
   display.println(F("MilO sa, ma.."));
   display.display();
-  delay(800);
+  delay(2500);
 
   statoCorrente = MINIGIOCO_1;
   statoAppenaCambiato = true;
@@ -157,10 +157,10 @@ void gestisciCambioStato() {
 
 // Nomi mostrati a schermo per ogni minigioco (modifica pure qui quando li rinomini)
 const char* nomiMinigiochi[NUM_MINIGIOCHI] = {
-  "MINIGIOCO 1",
+  "Minigioco 1",
   "PENTAGON DIAL",
   "BUSH HUNT",
-  "MINIGIOCO 4"
+  "PATTO SLITHERICH"
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
@@ -298,7 +298,7 @@ void gestisciInputAereo() {
 void avviaAereo(int direzione) {
   aereoDir = direzione;
   aereoX = (direzione == +1) ? -6 : 133; // parte appena fuori dal bordo schermo
-  aereoY = random(8, 58);                // altezza random
+  aereoY = random(14, 58);                // altezza random
   aereoUltimoMove = millis();
   statoAereo1 = AEREO_VOLA;
 }
@@ -399,7 +399,7 @@ void disegnaEsplosione(int cx, int cy, unsigned long trascorso) {
 const int PENTAGON_CX = 64;   // centro orizzontale schermo
 const int PENTAGON_CY = 36;   // leggermente sotto il centro verticale (lascia spazio al titolo iniziale)
 const int PENTAGON_R = 22;    // raggio del pentagono
-const float PENTAGON_VELOCITA_GRADI_SEC = 360.0; // velocità di rotazione (gradi al secondo)
+const float PENTAGON_VELOCITA_GRADI_SEC = 180.0; // velocità di rotazione (gradi al secondo)
 
 float pentagonAngolo = 0;                 // angolo corrente di disegno (gradi, può crescere/scendere senza limiti)
 // pentagonUltimoAggiornamento è dichiarata in cima al file (serve anche a resetMinigiochi())
@@ -490,7 +490,7 @@ void registraGiro(int direzione) {
 // EASTER EGG #1: esattamente 9 giri a sinistra di fila, seguiti da esattamente
 // 11 giri a destra di fila. Si attiva nel preciso istante in cui il pattern si completa.
 void controllaEasterEgg1() {
-  if (ultimoStreakSinistraPrimaDiDestra == 9 && streakDestra == 11) {
+  if (ultimoStreakSinistraPrimaDiDestra == 1 && streakDestra == 1) {
     attivaEasterEgg1();
   }
 }

@@ -65,7 +65,7 @@ const unsigned char obama_obamu_fit[] PROGMEM = {
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe
 };
 // Array of all bitmaps for convenience. (Total bytes used to store images in PROGMEM = 976)
-const int obama_allArray_LEN = 1;
-const unsigned char* obama_allArray[1] = {
-  obama_obamu
+const int obama_fit_allArray_LEN = 1;
+const unsigned char* obama_fit_allArray[1] = {
+  obama_obamu_fit
 };
