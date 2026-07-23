@@ -29,6 +29,11 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
+// Bitmap dell'easter egg #1, definita nel tab "obamu.ino" (stesso sketch).
+// La dichiariamo qui con "extern" per essere sicuri che sia visibile
+// indipendentemente dall'ordine in cui l'IDE Arduino concatena i vari tab.
+extern const unsigned char obama_obamu[];
+
 // ---------- CONFIGURAZIONE SCHERMO ----------
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
@@ -62,6 +67,13 @@ const unsigned long DEBOUNCE_CAMBIO_STATO = 400; // ms
 // Dichiarata qui (in cima) perché usata da resetMinigiochi() più sotto;
 // la logica/uso vero e proprio è nella sezione MINIGIOCO 2 - PENTAGON DIAL.
 unsigned long pentagonUltimoAggiornamento = 0;
+
+// Variabili dell'easter egg del pentagono, dichiarate qui per lo stesso motivo
+// (usate da resetMinigiochi()); logica vera e propria nella sezione MINIGIOCO 2.
+int eggStato = 0;
+int eggContaSinistra = 0;
+int eggContaDestra = 0;
+bool easterEgg1Attivo = false;
 
 // =========================================================
 //                      SETUP
@@ -150,21 +162,41 @@ const char* nomiMinigiochi[NUM_MINIGIOCHI] = {
 void mostraTitoloMinigioco(StatoGioco stato) {
   display.clearDisplay();
 
-  const char* nome = nomiMinigiochi[(int)stato];
-  int lunghezza = strlen(nome);
+  // Copia il nome in un buffer modificabile e lo spezza in due righe
+  // sul primo spazio (es. "PENTAGON DIAL" -> "PENTAGON" / "DIAL",
+  // "MINIGIOCO 4" -> "MINIGIOCO" / "4")
+  char buffer[24];
+  strncpy(buffer, nomiMinigiochi[(int)stato], sizeof(buffer) - 1);
+  buffer[sizeof(buffer) - 1] = '\0';
 
-  // Se il nome è lungo (es. "PENTAGON DIAL") uso un testo più piccolo per farlo stare a schermo
-  int dimensioneTesto = (lunghezza > 11) ? 1 : 2;
+  char* riga1 = buffer;
+  char* riga2 = strchr(buffer, ' ');
+  if (riga2 != NULL) {
+    *riga2 = '\0'; // taglia riga1 al posto dello spazio
+    riga2++;        // riga2 punta a ciò che segue lo spazio
+  } else {
+    riga2 = buffer + strlen(buffer); // stringa vuota, se non c'è uno spazio
+  }
+
+  int lunMax = max((int)strlen(riga1), (int)strlen(riga2));
+  int dimensioneTesto = (lunMax > 8) ? 1 : 2;
   display.setTextSize(dimensioneTesto);
 
-  int larghezzaCarattere = 6 * dimensioneTesto; // ogni carattere ~6px * fattore di scala
-  int larghezzaTotale = larghezzaCarattere * lunghezza;
-  int x = (SCREEN_WIDTH - larghezzaTotale) / 2;
-  if (x < 0) x = 0;
-  int y = (dimensioneTesto == 2) ? 24 : 28;
+  int larghezzaCarattere = 6 * dimensioneTesto;  // ~6px per carattere * fattore di scala
+  int altezzaRiga = 8 * dimensioneTesto;         // ~8px per riga * fattore di scala
 
-  display.setCursor(x, y);
-  display.print(nome);
+  int y1 = (dimensioneTesto == 2) ? 14 : 22;
+  int y2 = y1 + altezzaRiga + 3;
+
+  int x1 = (SCREEN_WIDTH - larghezzaCarattere * (int)strlen(riga1)) / 2;
+  int x2 = (SCREEN_WIDTH - larghezzaCarattere * (int)strlen(riga2)) / 2;
+  if (x1 < 0) x1 = 0;
+  if (x2 < 0) x2 = 0;
+
+  display.setCursor(x1, y1);
+  display.print(riga1);
+  display.setCursor(x2, y2);
+  display.print(riga2);
   display.display();
 }
 
@@ -199,6 +231,13 @@ void resetMinigiochi() {
   // Azzeriamo solo il riferimento del tempo, per evitare un salto di rotazione
   // dovuto al tempo passato su un altro minigioco.
   pentagonUltimoAggiornamento = 0;
+
+  // Easter egg #1: ad ogni cambio di minigioco si azzera la combo e si nasconde
+  // l'immagine, così tornando su Pentagon Dial si può ritentare da capo.
+  eggStato = 0;
+  eggContaSinistra = 0;
+  eggContaDestra = 0;
+  easterEgg1Attivo = false;
 }
 
 int aereoX = 0;
@@ -366,7 +405,18 @@ float pentagonRotazioneParziale = 0; // accumulo gradi dall'ultimo giro completo
 int pentagonGiriOrario = 0;          // numero di giri completi orari fatti finora
 int pentagonGiriAntiorario = 0;      // numero di giri completi antiorari fatti finora
 
+// ---- EASTER EGG #1: 9 giri a sinistra di fila, poi 11 a destra di fila ----
+// Stato: 0 = in attesa dell'inizio sequenza, 1 = sto contando i giri a sinistra,
+//        2 = i 9 sinistra sono completi, sto contando i giri a destra
+// (eggStato, eggContaSinistra, eggContaDestra, easterEgg1Attivo dichiarate in cima al file)
+
 void loopMinigioco2() {
+  if (easterEgg1Attivo) {
+    // Easter egg sbloccato: resta a schermo finché non si cambia minigioco
+    mostraEasterEgg1();
+    return;
+  }
+
   unsigned long ora = millis();
   if (pentagonUltimoAggiornamento == 0) pentagonUltimoAggiornamento = ora;
 
@@ -401,13 +451,74 @@ void ruotaPentagono(float delta) {
   while (pentagonRotazioneParziale >= 360.0) {
     pentagonRotazioneParziale -= 360.0;
     pentagonGiriOrario++;
-    // TODO (futuro): qui andrà la logica di controllo combinazione/easter egg
+    controllaComboEasterEgg(+1); // +1 = giro completo a destra (orario)
   }
   while (pentagonRotazioneParziale <= -360.0) {
     pentagonRotazioneParziale += 360.0;
     pentagonGiriAntiorario++;
-    // TODO (futuro): qui andrà la logica di controllo combinazione/easter egg
+    controllaComboEasterEgg(-1); // -1 = giro completo a sinistra (antiorario)
   }
+}
+
+// Verifica la sequenza "9 giri a sinistra di fila, poi 11 a destra di fila".
+// Qualunque deviazione dal pattern esatto fa ripartire il conteggio da zero.
+void controllaComboEasterEgg(int direzione) {
+  if (direzione == -1) {
+    // giro a sinistra
+    if (eggStato == 2) {
+      // eravamo già nella fase "destra" ma è arrivato un giro a sinistra: pattern rotto, si ricomincia
+      eggContaSinistra = 1;
+      eggContaDestra = 0;
+      eggStato = 1;
+      return;
+    }
+
+    eggContaSinistra++;
+    eggStato = 1;
+    if (eggContaSinistra > 9) {
+      // troppi giri a sinistra: il tentativo corrente è fallito, ma potrebbe essere
+      // l'inizio di un nuovo tentativo, quindi ricomincio a contare da questo giro
+      eggContaSinistra = 1;
+    }
+  } else {
+    // giro a destra
+    if (eggStato == 1 && eggContaSinistra == 9) {
+      // le 9 sinistre sono complete: inizia la fase destra
+      eggStato = 2;
+      eggContaDestra = 1;
+    } else if (eggStato == 2) {
+      eggContaDestra++;
+    } else {
+      // giro a destra senza aver completato prima le 9 sinistre: pattern non valido
+      eggStato = 0;
+      eggContaSinistra = 0;
+      eggContaDestra = 0;
+      return;
+    }
+
+    if (eggStato == 2 && eggContaDestra == 11) {
+      attivaEasterEgg1(); // COMBO COMPLETATA!
+    } else if (eggStato == 2 && eggContaDestra > 11) {
+      // superato il numero esatto: tentativo fallito, si riparte da zero
+      eggStato = 0;
+      eggContaSinistra = 0;
+      eggContaDestra = 0;
+    }
+  }
+}
+
+// Attiva la schermata easter egg: resterà finché non si cambia minigioco
+// (il reset di eggStato/contatori e di easterEgg1Attivo avviene in resetMinigiochi())
+void attivaEasterEgg1() {
+  easterEgg1Attivo = true;
+}
+
+void mostraEasterEgg1() {
+  display.clearDisplay();
+  // Bitmap 127x60 definita nel tab obamu.ino (stesso sketch, stessa scope):
+  // const unsigned char obama_obamu[] PROGMEM
+  display.drawBitmap(0, 2, obama_obamu, 127, 60, SSD1306_WHITE);
+  display.display();
 }
 
 void disegnaPentagono() {
