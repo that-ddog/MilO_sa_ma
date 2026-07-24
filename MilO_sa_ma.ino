@@ -101,6 +101,8 @@ void setup() {
   display.display();
   delay(2500);
 
+  resetMinigiochi(); // inizializza lo stato di tutti i minigiochi (es. primo bersaglio di Bush Hunt)
+
   statoCorrente = MINIGIOCO_1;
   statoAppenaCambiato = true;
 }
@@ -242,6 +244,10 @@ void resetMinigiochi() {
   streakDestra = 0;
   ultimoStreakSinistraPrimaDiDestra = 0;
   easterEgg1Attivo = false;
+
+  // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
+  // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
+  iniziaNuovaCacciaCespugli();
 }
 
 int aereoX = 0;
@@ -528,8 +534,342 @@ void disegnaPentagono() {
   display.display();
 }
 
+// =========================================================
+//   MINIGIOCO 3 - BUSH HUNT
+// =========================================================
+// 6 cespugli equidistanti, tutti animati (ondeggiano insieme come per il vento).
+// - Il primo pulsante premuto (sinistro o destro) fa comparire il cursore
+//   sul primo cespuglio, senza compiere nessuna azione.
+// - Pulsante SINISTRO (BTN1) -> muove il cursore al cespuglio successivo.
+// - Pulsante DESTRO (BTN2)   -> ispeziona (mira) il cespuglio selezionato.
+// Un solo cespuglio (scelto a caso ad ogni nuova ricerca) è quello giusto, e non
+// cambia finché non viene trovato: si può sbagliare e riprovare nella stessa partita.
+// - Se sbagli: parte un mirino lampeggiante sul cespuglio per ~1s, poi un'esplosione
+//   a particelle lo smaterializza per sempre (quel cespuglio resta "vuoto" per il
+//   resto della partita, il cursore lo salta automaticamente).
+// - Se indovini: stesso mirino per ~1s, poi spunta una bandierina bianca sventolante
+//   dietro al cespuglio per 2s, infine appare l'immagine finale, ferma finché non
+//   si cambia minigioco. Tornando su Bush Hunt in seguito parte una nuova ricerca
+//   (nuovo bersaglio, tutti i cespugli tornano intatti).
+
+const int BUSH_COUNT = 6;
+const int BUSH_COLS = 3;             // 3 colonne
+const int BUSH_ROWS = 2;             // 2 righe
+const int BUSH_ROW_Y[BUSH_ROWS] = {26, 54}; // altezza (y) di ciascuna riga, più distanziate
+const int BUSH_RADIUS = 9;           // raggio base del cespuglio
+const float BUSH_SWAY_SPEED = 2.2;   // velocità di ondeggiamento (rad/sec circa)
+const float BUSH_SWAY_AMPLITUDE = 3; // ampiezza dell'ondeggiamento in pixel
+
+enum StatoBush {
+  BUSH_ATTESA,        // nessun cursore, in attesa del primo input
+  BUSH_SELEZIONE,     // cursore attivo, ci si può muovere/mirare
+  BUSH_MIRA,          // mirino lampeggiante sul cespuglio scelto (~1s)
+  BUSH_ESPLOSIONE,    // esplosione a particelle (~0.75s) — usata sia per errore
+                      // sia, una volta su 6, dopo la bandierina (finale alternativo)
+  BUSH_BANDIERA,      // cespuglio giusto: bandierina sventolante (2s)
+  BUSH_TROVATO,       // immagine finale normale, ferma fino al cambio minigioco
+  BUSH_TROVATO_ALT    // finale alternativo (1 volta su 6), ferma fino al cambio minigioco
+};
+StatoBush statoBush3 = BUSH_ATTESA;
+
+int bushCursore = 0;             // indice (0..5) del cespuglio evidenziato dal cursore
+int bushBersaglio = 0;           // indice del cespuglio "giusto" di questa partita
+bool bushDistrutto[BUSH_COUNT];  // true = cespuglio già eliminato (sbagliato in passato)
+int miraCespuglio = 0;           // indice del cespuglio attualmente sotto mira
+
+unsigned long miraInizio = 0;
+const unsigned long BUSH_MIRA_DURATA = 1000;
+
+unsigned long esplosione3Inizio = 0;
+const unsigned long BUSH_ESPLOSIONE_DURATA = 750;
+StatoBush statoDopoEsplosione = BUSH_SELEZIONE; // dove andare finita l'esplosione:
+                                                 // BUSH_SELEZIONE (sbagliato) o
+                                                 // BUSH_TROVATO_ALT (finale alternativo)
+
+unsigned long bandieraInizio = 0;
+const unsigned long BUSH_BANDIERA_DURATA = 2000;
+
+unsigned long ultimoFrameM3 = 0;
+const unsigned long FRAME_INTERVAL_M3 = 30;
+
 void loopMinigioco3() {
-  // TODO: logica minigioco 3
+  unsigned long ora = millis();
+  if (ora - ultimoFrameM3 < FRAME_INTERVAL_M3) return;
+  ultimoFrameM3 = ora;
+
+  switch (statoBush3) {
+    case BUSH_TROVATO:
+      mostraBushTrovato(); // congelato finché non si cambia minigioco
+      break;
+
+    case BUSH_TROVATO_ALT:
+      mostraFinaleAlternativo(); // congelato finché non si cambia minigioco
+      break;
+
+    case BUSH_MIRA:
+      disegnaScenaCespugli();
+      if (ora - miraInizio >= BUSH_MIRA_DURATA) {
+        if (miraCespuglio == bushBersaglio) {
+          statoBush3 = BUSH_BANDIERA;
+          bandieraInizio = ora;
+        } else {
+          bushDistrutto[miraCespuglio] = true; // si smaterializza da qui in poi
+          statoDopoEsplosione = BUSH_SELEZIONE; // sbagliato: si torna a provare
+          statoBush3 = BUSH_ESPLOSIONE;
+          esplosione3Inizio = ora;
+        }
+      }
+      break;
+
+    case BUSH_ESPLOSIONE:
+      disegnaScenaCespugli();
+      if (ora - esplosione3Inizio >= BUSH_ESPLOSIONE_DURATA) {
+        statoBush3 = statoDopoEsplosione;
+      }
+      break;
+
+    case BUSH_BANDIERA:
+      disegnaScenaCespugli();
+      if (ora - bandieraInizio >= BUSH_BANDIERA_DURATA) {
+        // Una volta su 6, finale a sorpresa: il cespuglio esplode anche dopo
+        // la bandierina, e al posto della normale immagine finale ne comparirà
+        // (in futuro) una diversa.
+        if (random(0, 6) == 0) {
+          bushDistrutto[bushBersaglio] = true;
+          statoDopoEsplosione = BUSH_TROVATO_ALT;
+          statoBush3 = BUSH_ESPLOSIONE;
+          esplosione3Inizio = ora;
+        } else {
+          statoBush3 = BUSH_TROVATO;
+        }
+      }
+      break;
+
+    default: // BUSH_ATTESA o BUSH_SELEZIONE
+      gestisciInputCespugli();
+      disegnaScenaCespugli();
+      break;
+  }
+}
+
+void gestisciInputCespugli() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+
+  bool btn1 = digitalRead(BTN1_PIN); // sinistro -> muove cursore
+  bool btn2 = digitalRead(BTN2_PIN); // destro -> mira/ispeziona
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+
+  if (!entrambiPremuti) {
+    bool premutoSinistro = (prevBtn1 == HIGH && btn1 == LOW);
+    bool premutoDestro = (prevBtn2 == HIGH && btn2 == LOW);
+
+    if (statoBush3 == BUSH_ATTESA) {
+      // il primo pulsante qualsiasi fa comparire il cursore, senza altra azione
+      if (premutoSinistro || premutoDestro) {
+        bushCursore = 0;
+        statoBush3 = BUSH_SELEZIONE;
+      }
+    } else if (statoBush3 == BUSH_SELEZIONE) {
+      if (premutoSinistro) {
+        // sposta il cursore al prossimo cespuglio ancora intatto
+        int tentativi = 0;
+        do {
+          bushCursore = (bushCursore + 1) % BUSH_COUNT;
+          tentativi++;
+        } while (bushDistrutto[bushCursore] && tentativi < BUSH_COUNT);
+      } else if (premutoDestro) {
+        if (!bushDistrutto[bushCursore]) {
+          avviaMira();
+        }
+      }
+    }
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+void avviaMira() {
+  miraCespuglio = bushCursore;
+  miraInizio = millis();
+  statoBush3 = BUSH_MIRA;
+}
+
+// Nuova partita: nuovo cespuglio bersaglio a caso, tutti i cespugli intatti,
+// cursore nascosto. Chiamata da resetMinigiochi() ad ogni cambio minigioco.
+void iniziaNuovaCacciaCespugli() {
+  bushBersaglio = random(0, BUSH_COUNT);
+  bushCursore = 0;
+  for (int i = 0; i < BUSH_COUNT; i++) {
+    bushDistrutto[i] = false;
+  }
+  statoBush3 = BUSH_ATTESA;
+}
+
+void disegnaScenaCespugli() {
+  display.clearDisplay();
+
+  float tempo = millis() / 1000.0;
+  float sway = sin(tempo * BUSH_SWAY_SPEED) * BUSH_SWAY_AMPLITUDE;
+
+  int colSpaziatura = SCREEN_WIDTH / BUSH_COLS;
+
+  for (int i = 0; i < BUSH_COUNT; i++) {
+    int riga = i / BUSH_COLS;
+    int colonna = i % BUSH_COLS;
+
+    int cx = colSpaziatura * colonna + colSpaziatura / 2;
+    int cy = BUSH_ROW_Y[riga];
+    int cxAnimato = cx + (int)round(sway);
+
+    bool inMiraQui = (statoBush3 == BUSH_MIRA && i == miraCespuglio);
+    bool inEsplosioneQui = (statoBush3 == BUSH_ESPLOSIONE && i == miraCespuglio);
+    bool inBandieraQui = (statoBush3 == BUSH_BANDIERA && i == bushBersaglio);
+
+    if (inBandieraQui) {
+      disegnaBandiera(cxAnimato, cy); // spunta da dietro: va disegnata prima del cespuglio
+    }
+
+    if (!bushDistrutto[i]) {
+      disegnaCespuglio(cxAnimato, cy);
+    }
+
+    if (statoBush3 == BUSH_SELEZIONE && i == bushCursore) {
+      disegnaMirino(cxAnimato, cy);
+    }
+
+    if (inMiraQui) {
+      disegnaMirino(cxAnimato, cy);
+    }
+
+    if (inEsplosioneQui) {
+      disegnaEsplosioneCespuglio(cxAnimato, cy, millis() - esplosione3Inizio);
+    }
+  }
+
+  display.display();
+}
+
+// Cespuglio disegnato come tre cerchi pieni sovrapposti (forma "a nuvoletta")
+void disegnaCespuglio(int cx, int cy) {
+  display.fillCircle(cx, cy, BUSH_RADIUS, SSD1306_WHITE);
+  display.fillCircle(cx - BUSH_RADIUS + 3, cy + 2, BUSH_RADIUS - 3, SSD1306_WHITE);
+  display.fillCircle(cx + BUSH_RADIUS - 3, cy + 2, BUSH_RADIUS - 3, SSD1306_WHITE);
+}
+
+// Mirino da fucile da caccia, lampeggiante — è anche il cursore stesso: dove sta
+// il mirino è il cespuglio selezionato, ed è lui che "fa saltare in aria" se sbagli
+void disegnaMirino(int cx, int cy) {
+  bool visibile = ((millis() / 150) % 2 == 0);
+  if (!visibile) return;
+
+  int r = BUSH_RADIUS + 5;
+  display.drawCircle(cx, cy, r, SSD1306_WHITE);
+  display.drawFastVLine(cx, cy - r - 4, 4, SSD1306_WHITE);
+  display.drawFastVLine(cx, cy + r, 4, SSD1306_WHITE);
+  display.drawFastHLine(cx - r - 4, cy, 4, SSD1306_WHITE);
+  display.drawFastHLine(cx + r, cy, 4, SSD1306_WHITE);
+  display.fillCircle(cx, cy, 2, SSD1306_BLACK); // centro nero: si vede anche sopra il cespuglio bianco
+}
+
+// Esplosione grande e scenografica: onda d'urto ad anello, doppia ondata di
+// scintille radiali, detriti che "cadono" leggermente nel tempo, e un triplo
+// lampo iniziale per dare bene l'idea del boato
+void disegnaEsplosioneCespuglio(int cx, int cy, unsigned long trascorso) {
+  int raggio = 2 + (int)(trascorso / 35);
+  if (raggio > 22) raggio = 22;
+
+  // Onda d'urto: un anello che segue le scintille con un piccolo ritardo
+  int raggioAnello = raggio - 5;
+  if (raggioAnello > 0 && trascorso < 260) {
+    display.drawCircle(cx, cy, raggioAnello, SSD1306_WHITE);
+  }
+
+  // Prima ondata: 20 scintille radiali disegnate come segmenti
+  for (int i = 0; i < 20; i++) {
+    float ang = i * 18.0 * PI / 180.0;
+    int xOut = cx + (int)round(cos(ang) * raggio);
+    int yOut = cy + (int)round(sin(ang) * raggio);
+    int xIn = cx + (int)round(cos(ang) * (raggio * 0.5));
+    int yIn = cy + (int)round(sin(ang) * (raggio * 0.5));
+    display.drawLine(xIn, yIn, xOut, yOut, SSD1306_WHITE);
+  }
+
+  // Seconda ondata: scintille più piccole, sfalsate, che partono con un ritardo
+  if (trascorso > 150) {
+    int raggio2 = 1 + (int)((trascorso - 150) / 30);
+    if (raggio2 > 12) raggio2 = 12;
+    for (int i = 0; i < 10; i++) {
+      float ang = (i * 36.0 + 18.0) * PI / 180.0;
+      int px = cx + (int)round(cos(ang) * raggio2);
+      int py = cy + (int)round(sin(ang) * raggio2);
+      display.drawPixel(px, py, SSD1306_WHITE);
+    }
+  }
+
+  // Detriti più corposi, sfalsati, che "cadono" leggermente nel tempo (gravità)
+  if (trascorso < 450) {
+    int raggioDetriti = (raggio > 4) ? raggio - 4 : 0;
+    int caduta = (int)(trascorso / 80);
+    for (int i = 0; i < 6; i++) {
+      float ang = (i * 60.0 + 15.0) * PI / 180.0;
+      int px = cx + (int)round(cos(ang) * raggioDetriti);
+      int py = cy + (int)round(sin(ang) * raggioDetriti) + caduta;
+      display.fillCircle(px, py, 1, SSD1306_WHITE);
+    }
+  }
+
+  // Triplo lampo iniziale, per il boato
+  if (trascorso < 70) {
+    display.fillCircle(cx, cy, 7, SSD1306_WHITE);
+  } else if (trascorso < 150) {
+    display.fillCircle(cx, cy, 4, SSD1306_WHITE);
+  } else if (trascorso < 230) {
+    display.fillCircle(cx, cy, 2, SSD1306_WHITE);
+  }
+}
+
+// Bandierina bianca sventolante: asta + triangolo che cambia leggermente
+// larghezza nel tempo per dare l'idea del movimento nel vento
+void disegnaBandiera(int cx, int cy) {
+  int poleTopY = cy - BUSH_RADIUS - 10;
+  int poleBottomY = cy - BUSH_RADIUS + 2; // affonda leggermente dietro al cespuglio
+  display.drawFastVLine(cx, poleTopY, poleBottomY - poleTopY, SSD1306_WHITE);
+
+  bool fase = ((millis() / 250) % 2 == 0);
+  int flagW = fase ? 9 : 6;
+  display.fillTriangle(cx, poleTopY, cx + flagW, poleTopY + 3, cx, poleTopY + 6, SSD1306_WHITE);
+}
+
+void mostraBushTrovato() {
+  display.clearDisplay();
+  // TODO: quando mi mandi il file bitmap, sostituisci queste due righe con:
+  //   extern const unsigned char nome_bitmap[];  (in cima al file, come per obama_obamu)
+  //   display.drawBitmap(x, y, nome_bitmap, larghezza, altezza, SSD1306_WHITE);
+  display.setTextSize(2);
+  display.setCursor(10, 24);
+  display.print(F("TROVATO!"));
+  display.display();
+}
+
+// Finale a sorpresa (1 volta su 6): per ora solo testo su due righe.
+// TODO: quando mi mandi il file bitmap del finale alternativo, sostituisci
+// questo testo con il drawBitmap, esattamente come per mostraBushTrovato().
+void mostraFinaleAlternativo() {
+  display.clearDisplay();
+
+  display.setTextSize(2);
+  int larghezza1 = 6 * 2 * strlen("FINALE");
+  display.setCursor((SCREEN_WIDTH - larghezza1) / 2, 16);
+  display.print(F("FINALE"));
+
+  display.setTextSize(1);
+  int larghezza2 = 6 * 1 * strlen("ALTERNATIVO");
+  display.setCursor((SCREEN_WIDTH - larghezza2) / 2, 40);
+  display.print(F("ALTERNATIVO"));
+
+  display.display();
 }
 
 void loopMinigioco4() {
