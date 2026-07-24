@@ -531,6 +531,22 @@ void disegnaPentagono() {
     display.drawLine(vx[i], vy[i], vx[successivo], vy[successivo], SSD1306_WHITE);
   }
 
+  // Contatori di debug: quanti giri consecutivi in corso in ciascuna direzione.
+  // Utili per tarare gli easter egg — da togliere (o nascondere) quando il gioco
+  // sarà "finito" per Milo, visto che dovrebbero restare un dial "silenzioso".
+  char bufSx[6];
+  char bufDx[6];
+  snprintf(bufSx, sizeof(bufSx), "%d", streakSinistra);
+  snprintf(bufDx, sizeof(bufDx), "%d", streakDestra);
+
+  display.setTextSize(1);
+  display.setCursor(2, SCREEN_HEIGHT - 9);
+  display.print(bufSx);
+
+  int larghezzaDx = 6 * (int)strlen(bufDx);
+  display.setCursor(SCREEN_WIDTH - larghezzaDx - 2, SCREEN_HEIGHT - 9);
+  display.print(bufDx);
+
   display.display();
 }
 

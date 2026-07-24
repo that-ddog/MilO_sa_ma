@@ -1,7 +1,13 @@
 Minigioco 1
 "SIMULA_TORR"
+
+	TODO
+
 -aggiungere counter di aerei in basso a destra
 -aggiungere secondo palazzo
+-aggiungere antenna
+-aggiungere effetto distruzione
+-aggiungere step dell'eastere egg completo (distruggi l'antenna -> fa un'esplosione diversa o fa un'animazione diversa)
 
 
 
@@ -9,17 +15,16 @@ Minigioco 1
 
 Minigioco 2
 "PENTAGON DIAL"
-#-aggiungere pentagono
-#-aggiungere la combinazione
-#-appurare l'obamium
-#-aggiungere l'obamium
+
+	TODO
+
 -riportare la combinazione giusta
 -chiarire con te stesso il funzionamento del pentagono
 -easter egg black obama se al contrario
 -aggiusta velocità di rotazione
 -ridisegna il pentagono magari tipo un altro strato dentro per farlo sembrare l'edificio
 -aggiungi qualcosa che lo faccia sembrare un cursore
--metti il punteggio magari, bo
+-aggiungi passaggio dell'easter egg completo (codice che da vita all'animazione particellare dell'easter egg, da decidere quale codice e quale animazione)
 
 
 
@@ -27,21 +32,15 @@ Minigioco 2
 Minigioco 3
 "BUSH HUNT"
 
--provalo
--(se non si vedrà ancora, lo faremo lampeggiante questo mirino)
--
-
--cursore che segue un ciclo antiorario sugli oggetti
--assicurati che alla fine di un gioco la partita finisce e premendo i due assieme si passa al gioco successivo. insomma per bene
-
-
 griglia con 6 bushes tipo che magari si muovono un po' per dare l'idea che siano davvero dei cespugli, tu ne scegli uno con il tasto destro e lo selezioni con il tasto sinistro.
 se è quello sbagliato semplicemente scompare e non lo puoi più selezionare, se è quello giusto invece scompare tutto e compare a schermo solo l'immagine
 magari immagine a destra e a sinistra la scritta "YOU FOUND HIM"
 
+	TODO
 
-
-
+forse-cursore che segue un ciclo antiorario sugli oggetti
+-aggiungi le immagini di bush
+-aggiungi passaggio dell'easter egg completo, magari beccare il finale alternativo, tanto in 5/6 run dovrebbe farcela
 
 
 
@@ -72,13 +71,26 @@ Il lento e dritto e quello dritto e velocissimo compaiono ad altezza casuale, ta
 
 Hai sempre in basso a sinistra o in basso a destra il counter dei proiettili, solo 4 eh, e ad ogni sparo ne sprechi uno a prescindere se colpisci o no. Quindi se non sai giocare e spari a caso inevitabilmente arriverà un aereo ai palazzi.
 
+	TODO
+
+-tutto
+-step dell'easter egg completo: batti il gioco e sulla terza torre gemella comparirà l'animazione particellare dell'easter egg
+
+
+
+
+
+
+
+
+
 
 Minigioco più serio
 Snake che mangi bho 
 
 Libro dentro. ci sta zi
 
-Qualche roba di complottista a cui puoi accedere
+Qualche roba di complottista a cui puoi accedere tipo file desecretati
 
 Minigioco fico
 -DOUBLE TOWER
