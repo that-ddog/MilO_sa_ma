@@ -1,24 +1,19 @@
 Minigioco 1
-"SIMULA_TORR" o "HOW MANY PLANES?"
+"HOW MANY PLANES?"
 
 	TODO
--aggiungere antenna
--aggiungere step dell'eastere egg completo (distruggi l'antenna -> fa un'esplosione diversa o fa un'animazione diversa)
--gli aerei spawnano a un'altezza plausibile per colpire l'antenna solo dopo aver abbattuto il palazzo di sinistra
+-permetti di colpire l'antenna sempre. Ma fai l'effetto dell'easter egg solo dopo che abbatti la torre sinistra.
 
-
-
+________________________________________________________
 
 Minigioco 2
 "PENTAGON DIAL"
 
 	TODO
+-aggiungi easter eggs
+-aggiungi il passaggio dell'easter egg completo
 
--ridisegna il pentagono magari tipo un altro strato dentro per farlo sembrare l'edificio
--aggiungi passaggio dell'easter egg completo (codice che da vita all'animazione particellare dell'easter egg, da decidere quale codice e quale animazione)
-
-
-
+________________________________________________________
 
 Minigioco 3
 "BUSH HUNT"
@@ -31,9 +26,9 @@ magari immagine a destra e a sinistra la scritta "YOU FOUND HIM"
 
 forse-cursore che segue un ciclo antiorario sugli oggetti
 -aggiungi le immagini di bush
--aggiungi passaggio dell'easter egg completo, magari beccare il finale alternativo, tanto in 5/6 run dovrebbe farcela
+-fixa il numero di 1/6 per il finale alternativo
 
-
+________________________________________________________
 
 Minigioco 4
 "911 DOME"
@@ -67,24 +62,20 @@ Hai sempre in basso a sinistra o in basso a destra il counter dei proiettili, so
 -tutto
 -step dell'easter egg completo: batti il gioco e sulla terza torre gemella comparirà l'animazione particellare dell'easter egg
 
+________________________________________________________
 
 Minigioco fico
 -DOUBLE TOWER
 
+-tutto
 
-
-
-
+________________________________________________________
 
 
 Minigioco più serio
 Snake che mangi bho 
 
-Libro dentro. ci sta zi
-
 Qualche roba di complottista a cui puoi accedere tipo file desecretati
-
-
 
 Easter egg completo bro di tutti i minigiochi. e sblocchi la fottenza finale, che magari è il libro, magari no, magari il libro di mario, che milo non ha.
 
