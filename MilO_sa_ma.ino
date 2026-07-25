@@ -74,14 +74,30 @@ unsigned long pentagonUltimoAggiornamento = 0;
 // sono stati fatti in quella direzione, senza mai troncarsi, così qualunque
 // easter egg futuro basato su un numero preciso di giri (anche "il 10°", "il 15°"...)
 // può leggerli senza perdere precisione.
-int streakSinistra = 0;                    // giri consecutivi a sinistra in corso
-int streakDestra = 0;                      // giri consecutivi a destra in corso
-int ultimoStreakSinistraPrimaDiDestra = 0; // quanti erano i giri a sinistra appena prima che iniziasse la serie a destra
+int streakSinistra = 0;                    // giri consecutivi completati a sinistra, persistono
+int streakDestra = 0;                      // giri consecutivi completati a destra, persistono
+// "Eleggibilità" per il reset intelligente: un contatore si azzera solo se, dopo
+// almeno un giro pieno nella direzione opposta, si ritorna nella direzione originale
+// per almeno 1/5 di giro (72°) — un piccolo "ripensamento" non cancella la memoria.
+bool destraCompletataDopoSinistra = false; // almeno un giro pieno a destra dopo l'ultimo a sinistra
+bool sinistraCompletataDopoDestra = false; // almeno un giro pieno a sinistra dopo l'ultimo a destra
+float progressoResetSinistra = 0;          // gradi accumulati a sinistra, verso la soglia di reset
+float progressoResetDestra = 0;            // gradi accumulati a destra, verso la soglia di reset
 bool easterEgg1Attivo = false;
+bool easterEgg2Attivo = false;
 
 // =========================================================
 //                      SETUP
 // =========================================================
+// Invia il framebuffer allo schermo, tenendo SEMPRE vuota l'ultima riga di pixel
+// (y = SCREEN_HEIGHT-1). Alcuni moduli OLED SSD1306 mostrano ogni tanto quella riga
+// "spostata" in cima allo schermo per un glitch del controller: lasciandola sempre
+// nera, se il glitch capita non si vede comunque nulla di sbagliato.
+void mostraSchermo() {
+  display.drawFastHLine(0, SCREEN_HEIGHT - 1, SCREEN_WIDTH, SSD1306_BLACK);
+  display.display();
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -98,8 +114,8 @@ void setup() {
   display.setTextSize(1);
   display.setCursor(0, 0);
   display.println(F("MilO sa, ma.."));
-  display.display();
-  delay(2500);
+  mostraSchermo();
+  delay(5000);
 
   resetMinigiochi(); // inizializza lo stato di tutti i minigiochi (es. primo bersaglio di Bush Hunt)
 
@@ -158,31 +174,27 @@ void gestisciCambioStato() {
 }
 
 // Nomi mostrati a schermo per ogni minigioco (modifica pure qui quando li rinomini)
-const char* nomiMinigiochi[NUM_MINIGIOCHI] = {
-  "Minigioco 1",
-  "PENTAGON DIAL",
-  "BUSH HUNT",
-  "PATTO SLITHERICH"
+// Nomi mostrati a schermo per ogni minigioco, già divisi in due righe
+// (modifica pure qui quando li rinomini — ogni titolo controlla esattamente
+// dove va il taglio, utile per nomi di più di due parole tipo "HOW MANY PLANES?")
+const char* nomiMinigiochiRiga1[NUM_MINIGIOCHI] = {
+  "HOW MANY",
+  "PENTAGON",
+  "BUSH",
+  "PATTO"
+};
+const char* nomiMinigiochiRiga2[NUM_MINIGIOCHI] = {
+  "PLANES?",
+  "DIAL",
+  "HUNT",
+  "SLITHERICH"
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
   display.clearDisplay();
 
-  // Copia il nome in un buffer modificabile e lo spezza in due righe
-  // sul primo spazio (es. "PENTAGON DIAL" -> "PENTAGON" / "DIAL",
-  // "MINIGIOCO 4" -> "MINIGIOCO" / "4")
-  char buffer[24];
-  strncpy(buffer, nomiMinigiochi[(int)stato], sizeof(buffer) - 1);
-  buffer[sizeof(buffer) - 1] = '\0';
-
-  char* riga1 = buffer;
-  char* riga2 = strchr(buffer, ' ');
-  if (riga2 != NULL) {
-    *riga2 = '\0'; // taglia riga1 al posto dello spazio
-    riga2++;        // riga2 punta a ciò che segue lo spazio
-  } else {
-    riga2 = buffer + strlen(buffer); // stringa vuota, se non c'è uno spazio
-  }
+  const char* riga1 = nomiMinigiochiRiga1[(int)stato];
+  const char* riga2 = nomiMinigiochiRiga2[(int)stato];
 
   int lunMax = max((int)strlen(riga1), (int)strlen(riga2));
   int dimensioneTesto = (lunMax > 8) ? 1 : 2;
@@ -203,25 +215,67 @@ void mostraTitoloMinigioco(StatoGioco stato) {
   display.print(riga1);
   display.setCursor(x2, y2);
   display.print(riga2);
-  display.display();
+  mostraSchermo();
 }
 
 // =========================================================
-//   MINIGIOCO 1 - AEREO VS PALAZZO
+//   MINIGIOCO 1 - HOW MANY PLANES?
 // =========================================================
-// Un palazzo stretto e alto sta al centro dello schermo.
+// Due palazzi stretti e alti, uno a sinistra e uno a destra (uguali per ora).
 // - Pulsante SINISTRO (BTN1) -> un aereo parte da sinistra, altezza random,
-//   vola verso destra e si schianta contro il palazzo.
+//   vola verso destra e si schianta contro il palazzo di sinistra.
 // - Pulsante DESTRO (BTN2)   -> un aereo parte da destra, altezza random,
-//   vola verso sinistra e si schianta contro il palazzo.
-// Il palazzo non subisce mai danni, resta sempre uguale.
+//   vola verso sinistra e si schianta contro il palazzo di destra.
+// I palazzi si danneggiano ad ogni impatto (7 righe erose intorno al punto colpito:
+// le 3 centrali di più, le 2 sopra e le 2 sotto di meno). Quando in un punto lo
+// spessore scende troppo, il palazzo crolla con un'animazione di ~4s (durante la
+// quale non si possono lanciare aerei) e lascia macerie fumanti al suo posto.
 // Dopo l'impatto: piccola esplosione a particelle, poi l'aereo sparisce.
 
-// ---- Geometria del palazzo ----
-const int BUILDING_X = 59;   // bordo sinistro del palazzo
-const int BUILDING_Y = 14;   // bordo superiore del palazzo
-const int BUILDING_W = 10;   // larghezza
-const int BUILDING_H = 50;   // altezza (arriva fino in fondo allo schermo, 14+50=64)
+// ---- Geometria dei palazzi (due, uguali per ora) ----
+const int BUILDING_LEFT_X = 44;   // bordo sinistro del palazzo di sinistra
+const int BUILDING_RIGHT_X = 74;  // bordo sinistro del palazzo di destra
+const int BUILDING_Y = 14;        // bordo superiore di entrambi i palazzi
+const int BUILDING_W = 10;        // larghezza (uguale per entrambi, anche a piena integrità)
+const int BUILDING_H = 50;        // altezza (arriva fino in fondo allo schermo, 14+50=64)
+
+// ---- Sistema di danno strutturale ----
+// Ogni palazzo ha uno "spessore" per ciascuna riga di pixel (0..BUILDING_W).
+// Un impatto d'aereo erode le 7 righe intorno al punto colpito (come l'altezza
+// dell'aereo): le 3 centrali perdono 2px di spessore, le 2 sopra e le 2 sotto
+// ne perdono 1. Se una riga qualsiasi scende sotto SPESSORE_CROLLO, il palazzo crolla.
+const int NUM_PALAZZI = 2;              // 0 = sinistro, 1 = destro
+const int SPESSORE_INIZIALE = BUILDING_W;
+const int SPESSORE_CROLLO = 5;
+const unsigned long CROLLO_DURATA = 4000; // ms dell'animazione di caduta
+
+enum StatoPalazzo { PALAZZO_INTATTO, PALAZZO_CROLLO, PALAZZO_MACERIE };
+StatoPalazzo statoPalazzo[NUM_PALAZZI] = { PALAZZO_INTATTO, PALAZZO_INTATTO };
+int spessorePalazzo[NUM_PALAZZI][BUILDING_H];
+unsigned long crolloInizio[NUM_PALAZZI] = { 0, 0 };
+
+// Contatore nascosto (nessuna scritta a schermo durante il gioco): quanti aerei
+// ha "preso" ciascun palazzo in totale, incluso quando ormai è già crollato.
+int contaAereiPalazzo[NUM_PALAZZI] = { 0, 0 };
+
+// Quando ENTRAMBI i palazzi sono diventati macerie, qui viene salvato l'istante
+// esatto (millis) in cui è finita l'animazione di crollo del secondo dei due.
+// Da quel momento, disegnaScenaAereo() calcola in tempo reale la sequenza di
+// rivelazione del conteggio finale (titolo, poi i due numeri che salgono).
+unsigned long secondoCrolloFine = 0;
+
+// Ripristina entrambi i palazzi a piena integrità (chiamata da resetMinigiochi())
+void iniziaPalazzi() {
+  for (int i = 0; i < NUM_PALAZZI; i++) {
+    statoPalazzo[i] = PALAZZO_INTATTO;
+    crolloInizio[i] = 0;
+    contaAereiPalazzo[i] = 0;
+    for (int r = 0; r < BUILDING_H; r++) {
+      spessorePalazzo[i][r] = SPESSORE_INIZIALE;
+    }
+  }
+  secondoCrolloFine = 0;
+}
 
 // ---- Stato interno dell'aereo ----
 enum StatoAereo { AEREO_IDLE, AEREO_VOLA, AEREO_ESPLODE };
@@ -231,6 +285,7 @@ StatoAereo statoAereo1 = AEREO_IDLE;
 // resetta l'aereo così non resta a metà volo se si torna su questo minigioco.
 void resetMinigiochi() {
   statoAereo1 = AEREO_IDLE;
+  iniziaPalazzi(); // entrambi i palazzi tornano intatti ad ogni cambio minigioco
 
   // Non azzeriamo i contatori dei giri del pentagono (pentagonGiriOrario/Antiorario):
   // devono restare validi per tutta la sessione, servono per gli easter egg futuri.
@@ -238,12 +293,16 @@ void resetMinigiochi() {
   // dovuto al tempo passato su un altro minigioco.
   pentagonUltimoAggiornamento = 0;
 
-  // Easter egg #1: ad ogni cambio di minigioco si azzera la combo e si nasconde
-  // l'immagine, così tornando su Pentagon Dial si può ritentare da capo.
+  // Easter egg: ad ogni cambio di minigioco si azzera la combo e si nascondono
+  // le immagini, così tornando su Pentagon Dial si può ritentare da capo.
   streakSinistra = 0;
   streakDestra = 0;
-  ultimoStreakSinistraPrimaDiDestra = 0;
+  destraCompletataDopoSinistra = false;
+  sinistraCompletataDopoDestra = false;
+  progressoResetSinistra = 0;
+  progressoResetDestra = 0;
   easterEgg1Attivo = false;
+  easterEgg2Attivo = false;
 
   // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
   // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
@@ -273,6 +332,7 @@ void loopMinigioco1() {
 
   gestisciInputAereo();
   aggiornaAereo(ora);
+  aggiornaCrolli(ora);
   disegnaScenaAereo();
 }
 
@@ -287,7 +347,9 @@ void gestisciInputAereo() {
   bool btn2 = digitalRead(BTN2_PIN); // destro
   bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
 
-  if (!entrambiPremuti && statoAereo1 == AEREO_IDLE) {
+  bool crolloInCorso = (statoPalazzo[0] == PALAZZO_CROLLO || statoPalazzo[1] == PALAZZO_CROLLO);
+
+  if (!entrambiPremuti && statoAereo1 == AEREO_IDLE && !crolloInCorso) {
     if (prevBtn1 == HIGH && btn1 == LOW) {
       avviaAereo(+1); // da sinistra, vola verso destra
     } else if (prevBtn2 == HIGH && btn2 == LOW) {
@@ -323,15 +385,36 @@ void aggiornaAereo(unsigned long ora) {
 
     aereoX += aereoDir * AEREO_VELOCITA_PX;
 
-    if (aereoDir == +1 && aereoX >= BUILDING_X - 2) {
-      // schianto sul lato sinistro del palazzo
-      avviaEsplosione(BUILDING_X, aereoY);
-    } else if (aereoDir == -1 && aereoX <= BUILDING_X + BUILDING_W + 2) {
-      // schianto sul lato destro del palazzo
-      avviaEsplosione(BUILDING_X + BUILDING_W, aereoY);
-    } else if (aereoX < -20 || aereoX > 148) {
-      // sicurezza: se per qualche motivo non collide, evita che resti bloccato
-      statoAereo1 = AEREO_IDLE;
+    if (aereoDir == +1) {
+      // arriva da sinistra: colpisce il palazzo sinistro se è ancora in piedi,
+      // altrimenti attraversa il suo spazio aereo e colpisce quello destro
+      if (statoPalazzo[0] == PALAZZO_INTATTO && aereoX >= BUILDING_LEFT_X - 2) {
+        danneggiaPalazzo(0, aereoY);
+        avviaEsplosione(BUILDING_LEFT_X, aereoY);
+        contaAereiPalazzo[0]++;
+      } else if (statoPalazzo[0] != PALAZZO_INTATTO && statoPalazzo[1] == PALAZZO_INTATTO
+                 && aereoX >= BUILDING_RIGHT_X - 2) {
+        danneggiaPalazzo(1, aereoY);
+        avviaEsplosione(BUILDING_RIGHT_X, aereoY);
+        contaAereiPalazzo[1]++;
+      } else if (aereoX < -20 || aereoX > 148) {
+        statoAereo1 = AEREO_IDLE; // nessun palazzo in piedi da colpire: vola via
+      }
+    } else if (aereoDir == -1) {
+      // arriva da destra: colpisce il palazzo destro se è ancora in piedi,
+      // altrimenti attraversa il suo spazio aereo e colpisce quello sinistro
+      if (statoPalazzo[1] == PALAZZO_INTATTO && aereoX <= BUILDING_RIGHT_X + BUILDING_W + 2) {
+        danneggiaPalazzo(1, aereoY);
+        avviaEsplosione(BUILDING_RIGHT_X + BUILDING_W, aereoY);
+        contaAereiPalazzo[1]++;
+      } else if (statoPalazzo[1] != PALAZZO_INTATTO && statoPalazzo[0] == PALAZZO_INTATTO
+                 && aereoX <= BUILDING_LEFT_X + BUILDING_W + 2) {
+        danneggiaPalazzo(0, aereoY);
+        avviaEsplosione(BUILDING_LEFT_X + BUILDING_W, aereoY);
+        contaAereiPalazzo[0]++;
+      } else if (aereoX < -20 || aereoX > 148) {
+        statoAereo1 = AEREO_IDLE; // nessun palazzo in piedi da colpire: vola via
+      }
     }
   } else if (statoAereo1 == AEREO_ESPLODE) {
     if (ora - esplosioneInizio >= ESPLOSIONE_DURATA) {
@@ -340,11 +423,53 @@ void aggiornaAereo(unsigned long ora) {
   }
 }
 
+// Erode le 7 righe intorno al punto d'impatto: le 3 centrali -2px, le 2 sopra
+// e le 2 sotto -1px. Se un palazzo è già in crollo/macerie, l'impatto è ininfluente
+// (l'aereo esplode comunque per l'effetto visivo, ma niente ulteriore danno strutturale).
+void danneggiaPalazzo(int indice, int yImpatto) {
+  if (statoPalazzo[indice] != PALAZZO_INTATTO) return;
+
+  int rigaCentro = yImpatto - BUILDING_Y;
+  for (int dr = -3; dr <= 3; dr++) {
+    int riga = rigaCentro + dr;
+    if (riga < 0 || riga >= BUILDING_H) continue;
+    int danno = (dr >= -1 && dr <= 1) ? 2 : 1; // 3 righe centrali = 2px, 4 esterne = 1px
+    spessorePalazzo[indice][riga] -= danno;
+    if (spessorePalazzo[indice][riga] < 0) spessorePalazzo[indice][riga] = 0;
+  }
+
+  for (int r = 0; r < BUILDING_H; r++) {
+    if (spessorePalazzo[indice][r] < SPESSORE_CROLLO) {
+      avviaCrolloPalazzo(indice);
+      break;
+    }
+  }
+}
+
+void avviaCrolloPalazzo(int indice) {
+  statoPalazzo[indice] = PALAZZO_CROLLO;
+  crolloInizio[indice] = millis();
+}
+
+// Fa avanzare l'animazione di crollo: dopo CROLLO_DURATA il palazzo diventa macerie.
+// Quando ENTRAMBI sono ormai macerie, registro l'istante: da lì in poi
+// disegnaScenaAereo() calcola in tempo reale la sequenza del conteggio finale.
+void aggiornaCrolli(unsigned long ora) {
+  for (int i = 0; i < NUM_PALAZZI; i++) {
+    if (statoPalazzo[i] == PALAZZO_CROLLO && (ora - crolloInizio[i] >= CROLLO_DURATA)) {
+      statoPalazzo[i] = PALAZZO_MACERIE;
+      if (statoPalazzo[0] == PALAZZO_MACERIE && statoPalazzo[1] == PALAZZO_MACERIE) {
+        secondoCrolloFine = ora; // questo è l'istante in cui il SECONDO dei due finisce
+      }
+    }
+  }
+}
+
 void disegnaScenaAereo() {
   display.clearDisplay();
 
-  // Palazzo: rettangolo stretto e alto al centro
-  display.fillRect(BUILDING_X, BUILDING_Y, BUILDING_W, BUILDING_H, SSD1306_WHITE);
+  disegnaPalazzo(0, BUILDING_LEFT_X);
+  disegnaPalazzo(1, BUILDING_RIGHT_X);
 
   if (statoAereo1 == AEREO_VOLA) {
     disegnaAereo(aereoX, aereoY, aereoDir);
@@ -352,7 +477,85 @@ void disegnaScenaAereo() {
     disegnaEsplosione(esplosioneX, esplosioneY, millis() - esplosioneInizio);
   }
 
-  display.display();
+  if (secondoCrolloFine != 0) {
+    disegnaConteggioFinaleOverlay(millis() - secondoCrolloFine);
+  }
+
+  mostraSchermo();
+}
+
+void disegnaPalazzo(int indice, int xBase) {
+  if (statoPalazzo[indice] == PALAZZO_INTATTO) {
+    // Ogni riga disegnata con la sua larghezza residua, centrata: il danno
+    // "scava" il profilo invece di essere un blocco pieno indistruttibile
+    for (int r = 0; r < BUILDING_H; r++) {
+      int spessore = spessorePalazzo[indice][r];
+      if (spessore <= 0) continue;
+      int xStart = xBase + (BUILDING_W - spessore) / 2;
+      display.drawFastHLine(xStart, BUILDING_Y + r, spessore, SSD1306_WHITE);
+    }
+  } else if (statoPalazzo[indice] == PALAZZO_CROLLO) {
+    disegnaPalazzoInCrollo(indice, xBase);
+  } else {
+    disegnaMacerie(indice, xBase);
+  }
+}
+
+// Il palazzo (con tutto il suo profilo danneggiato) scivola verso il basso finché
+// non esce completamente dallo schermo, emettendo qualche particella di fumo
+void disegnaPalazzoInCrollo(int indice, int xBase) {
+  unsigned long trascorso = millis() - crolloInizio[indice];
+  float progresso = (float)trascorso / CROLLO_DURATA;
+  if (progresso > 1.0) progresso = 1.0;
+  int discesa = (int)(progresso * (BUILDING_H + 14)); // abbastanza da uscire del tutto dallo schermo
+
+  for (int r = 0; r < BUILDING_H; r++) {
+    int spessore = spessorePalazzo[indice][r];
+    if (spessore <= 0) continue;
+    int y = BUILDING_Y + r + discesa;
+    if (y < 0 || y >= SCREEN_HEIGHT) continue;
+    int xStart = xBase + (BUILDING_W - spessore) / 2;
+    display.drawFastHLine(xStart, y, spessore, SSD1306_WHITE);
+  }
+
+  disegnaFumoCrollo(xBase + BUILDING_W / 2, BUILDING_Y + discesa, trascorso);
+}
+
+// Poche particelle che salgono dal bordo superiore del palazzo mentre cade,
+// con un piccolo sfasamento temporale l'una dall'altra
+void disegnaFumoCrollo(int cx, int cyTop, unsigned long trascorso) {
+  for (int i = 0; i < 4; i++) {
+    unsigned long fase = (trascorso + i * 400UL) % 900UL;
+    int py = cyTop - (int)(fase / 15);
+    int px = cx + (int)(sin((trascorso + i * 90) / 200.0) * 4) + (i - 2) * 3;
+    if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
+      display.drawPixel(px, py, SSD1306_WHITE);
+    }
+  }
+}
+
+// Cumulo di macerie fermo in basso, con un filo di fumo lento e continuo
+void disegnaMacerie(int indice, int xBase) {
+  int baseY = SCREEN_HEIGHT - 2; // un pixel sopra l'ultima riga (che resta sempre vuota)
+  for (int j = 0; j < 5; j++) {
+    int larghezza = 3 + (j % 3);
+    int xStart = xBase + j * 2 - 3;
+    int y = baseY - (j % 2) * 2;
+    display.drawFastHLine(xStart, y, larghezza, SSD1306_WHITE);
+  }
+
+  disegnaFumoMacerie(xBase + BUILDING_W / 2, baseY - 3, millis());
+}
+
+void disegnaFumoMacerie(int cx, int cyTop, unsigned long ora) {
+  for (int i = 0; i < 2; i++) {
+    unsigned long fase = (ora + i * 700UL) % 1600UL; // ciclo lento, continua all'infinito
+    int py = cyTop - (int)(fase / 25);
+    int px = cx + (int)(sin((ora + i * 150) / 300.0) * 3);
+    if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
+      display.drawPixel(px, py, SSD1306_WHITE);
+    }
+  }
 }
 
 // Disegna un piccolo aereo stilizzato che punta nella direzione di volo
@@ -389,6 +592,71 @@ void disegnaEsplosione(int cx, int cy, unsigned long trascorso) {
   }
 }
 
+// Schermata finale: "planes:" in alto al centro, poi i due conteggi (sinistro e
+// destro) affiancati a metà altezza schermo. Resta così finché non si cambia minigioco.
+// Overlay del conteggio finale, disegnato SOPRA la scena normale (palazzi ormai
+// macerie fumanti). Sequenza temporale a partire da "secondoCrolloFine":
+//  - a 3s compare la scritta "planes:"
+//  - a 4s parte il conteggio del palazzo 1, +1 ogni 250ms fino al totale vero
+//  - appena il palazzo 1 ha finito, parte subito il conteggio del palazzo 2 (stesso ritmo)
+// Le posizioni dei numeri restano fisse fin dall'inizio (calcolate sulla larghezza
+// finale), così non "saltano" quando il secondo numero compare.
+void disegnaConteggioFinaleOverlay(unsigned long trascorso) {
+  if (trascorso >= 3000) {
+    display.setTextSize(1);
+    const char* titolo = "planes:";
+    int larghezzaTitolo = 6 * (int)strlen(titolo);
+    display.setCursor((SCREEN_WIDTH - larghezzaTitolo) / 2, 2);
+    display.print(titolo);
+  }
+
+  const unsigned long INTERVALLO_CONTEGGIO = 250; // ms tra un numero e il successivo
+  const unsigned long INIZIO_PALAZZO1 = 4000;      // ms dopo secondoCrolloFine
+
+  // Larghezze calcolate sui valori finali, per tenere ferma la posizione dei numeri
+  char bufSxFinale[6];
+  char bufDxFinale[6];
+  snprintf(bufSxFinale, sizeof(bufSxFinale), "%d", contaAereiPalazzo[0]);
+  snprintf(bufDxFinale, sizeof(bufDxFinale), "%d", contaAereiPalazzo[1]);
+
+  int larghezzaSx = 12 * (int)strlen(bufSxFinale);
+  int larghezzaDx = 12 * (int)strlen(bufDxFinale);
+  int spazioTraNumeri = 20;
+  int larghezzaTotale = larghezzaSx + spazioTraNumeri + larghezzaDx;
+  int xSx = (SCREEN_WIDTH - larghezzaTotale) / 2;
+  int xDx = xSx + larghezzaSx + spazioTraNumeri;
+  int y = 24;
+
+  int valorePalazzo1 = -1; // -1 = non ancora visibile
+  if (trascorso >= INIZIO_PALAZZO1) {
+    unsigned long t1 = trascorso - INIZIO_PALAZZO1;
+    valorePalazzo1 = (int)(t1 / INTERVALLO_CONTEGGIO);
+    if (valorePalazzo1 > contaAereiPalazzo[0]) valorePalazzo1 = contaAereiPalazzo[0];
+  }
+
+  unsigned long inizioPalazzo2 = INIZIO_PALAZZO1 + (unsigned long)contaAereiPalazzo[0] * INTERVALLO_CONTEGGIO;
+  int valorePalazzo2 = -1;
+  if (trascorso >= inizioPalazzo2) {
+    unsigned long t2 = trascorso - inizioPalazzo2;
+    valorePalazzo2 = (int)(t2 / INTERVALLO_CONTEGGIO);
+    if (valorePalazzo2 > contaAereiPalazzo[1]) valorePalazzo2 = contaAereiPalazzo[1];
+  }
+
+  display.setTextSize(2);
+  if (valorePalazzo1 >= 0) {
+    char buf[6];
+    snprintf(buf, sizeof(buf), "%d", valorePalazzo1);
+    display.setCursor(xSx, y);
+    display.print(buf);
+  }
+  if (valorePalazzo2 >= 0) {
+    char buf[6];
+    snprintf(buf, sizeof(buf), "%d", valorePalazzo2);
+    display.setCursor(xDx, y);
+    display.print(buf);
+  }
+}
+
 // =========================================================
 //   MINIGIOCO 2 - PENTAGON DIAL
 // =========================================================
@@ -415,14 +683,19 @@ float pentagonRotazioneParziale = 0; // accumulo gradi dall'ultimo giro completo
 int pentagonGiriOrario = 0;          // numero di giri completi orari fatti finora
 int pentagonGiriAntiorario = 0;      // numero di giri completi antiorari fatti finora
 
-// ---- EASTER EGG #1: 9 giri a sinistra di fila, poi 11 a destra di fila ----
-// (streakSinistra, streakDestra, ultimoStreakSinistraPrimaDiDestra, easterEgg1Attivo
-//  dichiarate in cima al file — vedi registraGiro() e controllaEasterEgg1() sotto)
+// ---- EASTER EGG #1: streakSinistra e streakDestra raggiungono i valori richiesti ----
+// (streakSinistra, streakDestra, destraCompletataDopoSinistra, sinistraCompletataDopoDestra,
+//  progressoResetSinistra/Destra, easterEgg1Attivo dichiarate in cima al file —
+//  vedi registraGiro(), aggiornaMemoriaStreak() e controllaEasterEgg1() sotto)
 
 void loopMinigioco2() {
   if (easterEgg1Attivo) {
     // Easter egg sbloccato: resta a schermo finché non si cambia minigioco
     mostraEasterEgg1();
+    return;
+  }
+  if (easterEgg2Attivo) {
+    mostraEasterEgg2();
     return;
   }
 
@@ -457,6 +730,8 @@ void ruotaPentagono(float delta) {
   pentagonAngolo += delta;
   pentagonRotazioneParziale += delta;
 
+  aggiornaMemoriaStreak(delta); // logica di reset "intelligente", grado per grado
+
   while (pentagonRotazioneParziale >= 360.0) {
     pentagonRotazioneParziale -= 360.0;
     pentagonGiriOrario++;
@@ -469,35 +744,77 @@ void ruotaPentagono(float delta) {
   }
 }
 
-// Aggiorna gli streak consecutivi (senza tetto) ogni volta che si completa un giro.
-// Questa funzione è generica: qualunque easter egg futuro basato sul numero di
-// giri consecutivi in una direzione può leggere streakSinistra/streakDestra da qui,
-// aggiungendo il proprio controllo senza toccare questa logica di base.
+// Logica di reset intelligente dei contatori streak, valutata ad ogni frame
+// (non solo ai giri completi): un contatore si azzera solo se, dopo aver fatto
+// almeno un giro pieno nella direzione opposta, si torna nella direzione originale
+// per almeno 1/5 di giro (72°) di fila. Girare avanti e indietro un pochino non
+// cancella mai la memoria del contatore.
+const float SOGLIA_RESET_STREAK_GRADI = 72.0; // 1/5 di giro (360/5)
+
+void aggiornaMemoriaStreak(float delta) {
+  if (delta < 0) {
+    // movimento a sinistra
+    progressoResetDestra = 0; // muoversi a sinistra interrompe l'accumulo per il reset di destra
+    if (destraCompletataDopoSinistra) {
+      progressoResetSinistra += -delta;
+      if (progressoResetSinistra >= SOGLIA_RESET_STREAK_GRADI) {
+        streakSinistra = 0;
+        destraCompletataDopoSinistra = false;
+        progressoResetSinistra = 0;
+      }
+    }
+  } else if (delta > 0) {
+    // movimento a destra
+    progressoResetSinistra = 0; // muoversi a destra interrompe l'accumulo per il reset di sinistra
+    if (sinistraCompletataDopoDestra) {
+      progressoResetDestra += delta;
+      if (progressoResetDestra >= SOGLIA_RESET_STREAK_GRADI) {
+        streakDestra = 0;
+        sinistraCompletataDopoDestra = false;
+        progressoResetDestra = 0;
+      }
+    }
+  }
+}
+
+// Aggiorna gli streak consecutivi (senza tetto, persistono anche mentre si gira
+// nell'altra direzione) ogni volta che si completa un giro pieno. Questa funzione
+// è generica: qualunque easter egg futuro basato sul numero di giri in una
+// direzione può leggere streakSinistra/streakDestra da qui, aggiungendo il
+// proprio controllo senza toccare questa logica di base.
 void registraGiro(int direzione) {
   if (direzione == -1) {
-    // giro a sinistra
-    streakDestra = 0;       // la serie a destra (se c'era) si interrompe
-    streakSinistra++;       // continua a salire, senza limiti
+    // giro pieno a sinistra completato
+    streakSinistra++;
+    sinistraCompletataDopoDestra = true;   // arma l'eleggibilità di reset per streakDestra
+    destraCompletataDopoSinistra = false;  // ricomincia il conteggio "eleggibilità" per streakSinistra
+    progressoResetSinistra = 0;
   } else {
-    // giro a destra
-    if (streakSinistra > 0 && streakDestra == 0) {
-      // primo giro a destra dopo una serie a sinistra: memorizzo quanti erano stati
-      ultimoStreakSinistraPrimaDiDestra = streakSinistra;
-    }
-    streakSinistra = 0;     // la serie a sinistra si interrompe
-    streakDestra++;         // continua a salire, senza limiti
+    // giro pieno a destra completato
+    streakDestra++;
+    destraCompletataDopoSinistra = true;   // arma l'eleggibilità di reset per streakSinistra
+    sinistraCompletataDopoDestra = false;  // ricomincia il conteggio "eleggibilità" per streakDestra
+    progressoResetDestra = 0;
   }
 
   controllaEasterEgg1();
+  controllaEasterEgg2();
   // TODO (futuro): eventuali altri controlli per nuovi easter egg vanno qui,
-  // leggendo streakSinistra / streakDestra / ultimoStreakSinistraPrimaDiDestra.
+  // leggendo streakSinistra / streakDestra (ora persistenti tra una direzione e l'altra).
 }
 
-// EASTER EGG #1: esattamente 9 giri a sinistra di fila, seguiti da esattamente
-// 11 giri a destra di fila. Si attiva nel preciso istante in cui il pattern si completa.
+// EASTER EGG #1: si attiva con 11 giri a sinistra e 9 a destra (in qualsiasi
+// ordine, dato che i due streak ora persistono l'uno mentre gira l'altro).
 void controllaEasterEgg1() {
-  if (ultimoStreakSinistraPrimaDiDestra == 1 && streakDestra == 1) {
+  if (streakSinistra == 11 && streakDestra == 9) {
     attivaEasterEgg1();
+  }
+}
+
+// EASTER EGG #2: combinazione invertita, 9 giri a sinistra e 11 a destra.
+void controllaEasterEgg2() {
+  if (streakSinistra == 9 && streakDestra == 11) {
+    attivaEasterEgg2();
   }
 }
 
@@ -507,12 +824,28 @@ void attivaEasterEgg1() {
   easterEgg1Attivo = true;
 }
 
+void attivaEasterEgg2() {
+  easterEgg2Attivo = true;
+}
+
 void mostraEasterEgg1() {
   display.clearDisplay();
   // Bitmap 127x60 definita nel tab obamu.ino (stesso sketch, stessa scope):
   // const unsigned char obama_obamu[] PROGMEM
   display.drawBitmap(0, 2, obama_obamu, 127, 60, SSD1306_WHITE);
-  display.display();
+  mostraSchermo();
+}
+
+void mostraEasterEgg2() {
+  display.clearDisplay();
+  // Stessa bitmap del primo easter egg (obama_obamu), ma "invertita" a runtime:
+  // prima riempio l'area di bianco, poi ridisegno la bitmap in nero sopra.
+  // drawBitmap disegna solo dove i bit sono accesi (il resto resta trasparente),
+  // quindi il risultato è visivamente identico a un NOT bit a bit — senza dover
+  // tenere una seconda immagine da 960 byte in memoria flash.
+  display.fillRect(0, 2, 127, 60, SSD1306_WHITE);
+  display.drawBitmap(0, 2, obama_obamu, 127, 60, SSD1306_BLACK);
+  mostraSchermo();
 }
 
 void disegnaPentagono() {
@@ -531,9 +864,8 @@ void disegnaPentagono() {
     display.drawLine(vx[i], vy[i], vx[successivo], vy[successivo], SSD1306_WHITE);
   }
 
-  // Contatori di debug: quanti giri consecutivi in corso in ciascuna direzione.
-  // Utili per tarare gli easter egg — da togliere (o nascondere) quando il gioco
-  // sarà "finito" per Milo, visto che dovrebbero restare un dial "silenzioso".
+  // Contatori: giri consecutivi in corso in ciascuna direzione, mostrati a
+  // vista per rendere gestibili gli easter egg (nessun dial "cieco").
   char bufSx[6];
   char bufDx[6];
   snprintf(bufSx, sizeof(bufSx), "%d", streakSinistra);
@@ -547,7 +879,7 @@ void disegnaPentagono() {
   display.setCursor(SCREEN_WIDTH - larghezzaDx - 2, SCREEN_HEIGHT - 9);
   display.print(bufDx);
 
-  display.display();
+  mostraSchermo();
 }
 
 // =========================================================
@@ -764,7 +1096,7 @@ void disegnaScenaCespugli() {
     }
   }
 
-  display.display();
+  mostraSchermo();
 }
 
 // Cespuglio disegnato come tre cerchi pieni sovrapposti (forma "a nuvoletta")
@@ -866,7 +1198,7 @@ void mostraBushTrovato() {
   display.setTextSize(2);
   display.setCursor(10, 24);
   display.print(F("TROVATO!"));
-  display.display();
+  mostraSchermo();
 }
 
 // Finale a sorpresa (1 volta su 6): per ora solo testo su due righe.
@@ -885,7 +1217,7 @@ void mostraFinaleAlternativo() {
   display.setCursor((SCREEN_WIDTH - larghezza2) / 2, 40);
   display.print(F("ALTERNATIVO"));
 
-  display.display();
+  mostraSchermo();
 }
 
 void loopMinigioco4() {

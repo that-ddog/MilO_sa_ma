@@ -1,12 +1,8 @@
 Minigioco 1
-"SIMULA_TORR"
+"SIMULA_TORR" o "HOW MANY PLANES?"
 
 	TODO
-
--aggiungere counter di aerei in basso a destra
--aggiungere secondo palazzo
 -aggiungere antenna
--aggiungere effetto distruzione
 -aggiungere step dell'eastere egg completo (distruggi l'antenna -> fa un'esplosione diversa o fa un'animazione diversa)
 
 
@@ -21,9 +17,7 @@ Minigioco 2
 -riportare la combinazione giusta
 -chiarire con te stesso il funzionamento del pentagono
 -easter egg black obama se al contrario
--aggiusta velocità di rotazione
 -ridisegna il pentagono magari tipo un altro strato dentro per farlo sembrare l'edificio
--aggiungi qualcosa che lo faccia sembrare un cursore
 -aggiungi passaggio dell'easter egg completo (codice che da vita all'animazione particellare dell'easter egg, da decidere quale codice e quale animazione)
 
 
@@ -77,7 +71,8 @@ Hai sempre in basso a sinistra o in basso a destra il counter dei proiettili, so
 -step dell'easter egg completo: batti il gioco e sulla terza torre gemella comparirà l'animazione particellare dell'easter egg
 
 
-
+Minigioco fico
+-DOUBLE TOWER
 
 
 
@@ -92,12 +87,12 @@ Libro dentro. ci sta zi
 
 Qualche roba di complottista a cui puoi accedere tipo file desecretati
 
-Minigioco fico
--DOUBLE TOWER
+
 
 Easter egg completo bro di tutti i minigiochi. e sblocchi la fottenza finale, che magari è il libro, magari no, magari il libro di mario, che milo non ha.
 
-
+Aggiungi logo mio all'inizio
+Crea il logo di MilO_sa_ma
 
 
 
