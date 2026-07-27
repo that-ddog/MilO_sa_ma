@@ -144,7 +144,7 @@ void animazioneAvvio() {
   // 3) "uiramado" / "productions" rivelate lettera per lettera (una ogni 250ms)
   const char* riga1 = "uiramado";
   const char* riga2 = "productions";
-  const unsigned long INTERVALLO_LETTERA = 250;
+  const unsigned long INTERVALLO_LETTERA = 200;
   int lunghezzaTotale = (int)strlen(riga1) + (int)strlen(riga2);
 
   const int AVANZAMENTO_RIGA1 = 6; // spaziatura normale (default per setTextSize(1))
@@ -423,6 +423,9 @@ void resetMinigiochi() {
   // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
   // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
   iniziaNuovaCacciaCespugli();
+
+  // Patto Slitherich: nuova partita, nuovo ordine casuale dei 4 aerei, munizioni piene
+  iniziaGioco4();
 }
 
 int aereoX = 0;
@@ -530,8 +533,10 @@ void aggiornaAereo(unsigned long ora) {
 
     if (aereoY < BUILDING_Y) {
       // Vola sopra il tetto dei palazzi: nessuna collisione con gli edifici.
-      // Unica eccezione: l'antenna sul palazzo destro, che sporge in alto.
-      if (!antennaAbbattuta && aereoY >= BUILDING_Y - ANTENNA_H) {
+      // Unica eccezione: l'antenna sul palazzo destro, che sporge in alto —
+      // ma solo finché quel palazzo è ancora intatto: se è già in crollo o
+      // macerie, l'antenna non esiste più come bersaglio (è già caduta con lui).
+      if (!antennaAbbattuta && statoPalazzo[1] == PALAZZO_INTATTO && aereoY >= BUILDING_Y - ANTENNA_H) {
         bool raggiungeAntenna = (aereoDir == +1 && aereoX >= ANTENNA_X - 2) ||
                                  (aereoDir == -1 && aereoX <= ANTENNA_X + 2);
         if (raggiungeAntenna) {
@@ -711,7 +716,7 @@ void disegnaFumoCrollo(int cx, int cyTop, unsigned long trascorso) {
 
 // Cumulo di macerie fermo in basso, con un filo di fumo lento e continuo
 void disegnaMacerie(int indice, int xBase) {
-  int baseY = SCREEN_HEIGHT - 2; // un pixel sopra l'ultima riga (che resta sempre vuota)
+  int baseY = SCREEN_HEIGHT - 4; // un pixel sopra l'ultima riga (che resta sempre vuota)
   for (int j = 0; j < 5; j++) {
     int larghezza = 3 + (j % 3);
     int xStart = xBase + j * 2 - 3;
@@ -1501,6 +1506,339 @@ void mostraFinaleAlternativo() {
   mostraSchermo();
 }
 
+// =========================================================
+//   MINIGIOCO 4 - PATTO SLITHERICH
+// =========================================================
+// Sulla destra (un terzo dello schermo): due palazzi alti (come nel gioco 1 ma
+// ~10px più bassi, con la stessa antenna decorativa — qui non fa nulla, solo
+// scena) e un palazzetto più basso in mezzo a loro. C'è una linea tratteggiata
+// verticale a 3/7 dello schermo da sinistra: la "linea di tiro".
+//
+// 4 aerei partono da sinistra, uno alla volta, ognuno con una traiettoria fissa
+// diversa (ordine casuale ad ogni partita):
+//  0 = lento e dritto (altezza casuale)
+//  1 = veloce e sinusoidale (traiettoria sempre uguale)
+//  2 = veloce e in picchiata (traiettoria sempre uguale)
+//  3 = dritto e velocissimo (altezza casuale)
+//
+// Hai 4 proiettili in totale per tutta la partita: premendo un pulsante
+// qualsiasi si spara SEMPRE (anche a vuoto, se non c'è un aereo in volo o se
+// non sei sulla linea), consumando un proiettile a prescindere dall'esito.
+// Se l'aereo è vicino alla linea di tiro quando spari, lo abbatti: cade a terra
+// con una breve animazione a particelle e scompare. Se lo lasci passare oltre
+// la linea senza abbatterlo, arriva ai palazzi: esplosione grande su tutti e
+// tre, poi diventano un'unica montagna di detriti fumante e appare "GAME OVER".
+// Se abbatti tutti e 4 gli aerei, appare "YUW ON": sullo sfondo si vede solo il
+// palazzetto centrale esplodere (i due alti restano intatti), e mezzo secondo
+// dopo l'esplosione compare l'effetto "serpentifero" sopra le sue macerie.
+
+// ---- Traiettorie ----
+const int G4_TIPO_LENTO_DRITTO = 0;
+const int G4_TIPO_VELOCE_SINUSOIDALE = 1;
+const int G4_TIPO_VELOCE_PICCHIATA = 2;
+const int G4_TIPO_DRITTO_VELOCISSIMO = 3;
+
+const float G4_VEL_LENTO = 22.0;
+const float G4_VEL_VELOCE = 55.0;
+const float G4_VEL_VELOCISSIMO = 95.0;
+
+const float G4_SIN_BASE_Y = 30.0;
+const float G4_SIN_AMPIEZZA = 15.0;
+const float G4_SIN_FREQ = 0.08;
+
+const float G4_PICCHIATA_X_INIZIO = -6.0;
+const float G4_PICCHIATA_X_FINE = 80.0;
+const float G4_PICCHIATA_Y_INIZIO = 8.0;
+const float G4_PICCHIATA_Y_FINE = 55.0;
+
+// ---- Geometria scena (palazzi + linea di tiro) ----
+const int G4_TALL_W = 8;
+const int G4_TALL_H = 40;                    // ~10px più basso dei palazzi del gioco 1
+const int G4_TALL_Y = 64 - G4_TALL_H;        // bordo superiore
+const int G4_SMALL_W = 8;
+const int G4_SMALL_H = 22;                   // poco più della metà dei palazzi alti
+const int G4_SMALL_Y = 64 - G4_SMALL_H;
+const int G4_TALL_X1 = 88;                   // palazzo alto sinistro
+const int G4_SMALL_X = 104;                  // palazzetto centrale
+const int G4_TALL_X3 = 118;                  // palazzo alto destro
+const int G4_ANTENNA_H = 10;                 // decorativa, sul palazzo destro
+
+const int G4_LINEA_X = 55;                   // ~3/7 dello schermo da sinistra
+const float G4_LINEA_TOLLERANZA = 4.0;       // margine per considerare il colpo valido
+const int G4_ZONA_PALAZZI_X = G4_TALL_X1 - 2; // oltre questa X, l'aereo non abbattuto si schianta
+
+// ---- Stato della partita ----
+enum StatoGioco4 { G4_ATTESA, G4_VOLA, G4_COLPITO, G4_SCHIANTO_ESPLOSIONE, G4_SCHIANTO_MACERIE, G4_VITTORIA };
+StatoGioco4 statoGioco4 = G4_ATTESA;
+
+int ordineAerei4[4];
+int indiceAereo4 = 0;
+int proiettiliRimasti4 = 4;
+
+float aereo4X = 0;
+float aereo4YFissa = 0;
+int aereo4TipoCorrente = 0;
+unsigned long aereo4UltimoMove = 0;
+
+unsigned long attesaSpawnInizio4 = 0;
+const unsigned long G4_ATTESA_SPAWN = 5000;
+
+unsigned long colpito4Inizio = 0;
+const unsigned long G4_COLPITO_DURATA = 500;
+
+unsigned long schianto4Inizio = 0;
+const unsigned long G4_SCHIANTO_ESPLOSIONE_DURATA = 1200;
+
+unsigned long vittoria4Inizio = 0;
+const unsigned long G4_VITTORIA_SERPENTINA_ATTESA = 500;
+
+// Nuova partita: ordine casuale dei 4 aerei, munizioni piene, tutto azzerato.
+// Chiamata da resetMinigiochi() ad ogni cambio minigioco.
+void iniziaGioco4() {
+  ordineAerei4[0] = 0;
+  ordineAerei4[1] = 1;
+  ordineAerei4[2] = 2;
+  ordineAerei4[3] = 3;
+  for (int i = 3; i > 0; i--) {
+    int j = random(0, i + 1);
+    int tmp = ordineAerei4[i];
+    ordineAerei4[i] = ordineAerei4[j];
+    ordineAerei4[j] = tmp;
+  }
+  indiceAereo4 = 0;
+  proiettiliRimasti4 = 4;
+  statoGioco4 = G4_ATTESA;
+  attesaSpawnInizio4 = millis();
+}
+
 void loopMinigioco4() {
-  // TODO: logica minigioco 4
+  unsigned long ora = millis();
+  gestisciInputGioco4();
+  aggiornaGioco4(ora);
+  disegnaScenaGioco4();
+}
+
+// Un pulsante qualsiasi (singolo, non la combo di cambio minigioco) = uno sparo.
+// Consuma sempre un proiettile, anche se non c'è nessun aereo o se il tiro è sbagliato.
+void gestisciInputGioco4() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+
+  bool btn1 = digitalRead(BTN1_PIN);
+  bool btn2 = digitalRead(BTN2_PIN);
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+
+  if (!entrambiPremuti) {
+    bool premuto = (prevBtn1 == HIGH && btn1 == LOW) || (prevBtn2 == HIGH && btn2 == LOW);
+    if (premuto) spara4();
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+void spara4() {
+  if (proiettiliRimasti4 <= 0) return;
+  if (statoGioco4 == G4_SCHIANTO_ESPLOSIONE || statoGioco4 == G4_SCHIANTO_MACERIE || statoGioco4 == G4_VITTORIA) return;
+
+  proiettiliRimasti4--;
+
+  if (statoGioco4 == G4_VOLA && fabs(aereo4X - G4_LINEA_X) <= G4_LINEA_TOLLERANZA) {
+    statoGioco4 = G4_COLPITO;
+    colpito4Inizio = millis();
+  }
+  // altrimenti: sparo a vuoto, nessun altro effetto oltre al proiettile perso
+}
+
+// Calcola l'altezza dell'aereo in base al tipo e alla posizione X (traiettoria
+// come funzione di X, non serve tenere una velocità verticale separata)
+float calcolaAltezzaAereo4(int tipo, float x, float yFissa) {
+  if (tipo == G4_TIPO_VELOCE_SINUSOIDALE) {
+    return G4_SIN_BASE_Y + G4_SIN_AMPIEZZA * sin(x * G4_SIN_FREQ);
+  }
+  if (tipo == G4_TIPO_VELOCE_PICCHIATA) {
+    float progresso = (x - G4_PICCHIATA_X_INIZIO) / (G4_PICCHIATA_X_FINE - G4_PICCHIATA_X_INIZIO);
+    if (progresso < 0) progresso = 0;
+    if (progresso > 1) progresso = 1;
+    return G4_PICCHIATA_Y_INIZIO + (G4_PICCHIATA_Y_FINE - G4_PICCHIATA_Y_INIZIO) * progresso;
+  }
+  return yFissa; // lento_dritto e dritto_velocissimo: altezza fissa casuale
+}
+
+float velocitaAereo4(int tipo) {
+  if (tipo == G4_TIPO_LENTO_DRITTO) return G4_VEL_LENTO;
+  if (tipo == G4_TIPO_DRITTO_VELOCISSIMO) return G4_VEL_VELOCISSIMO;
+  return G4_VEL_VELOCE; // sinusoidale e picchiata
+}
+
+void avviaProssimoAereo4() {
+  aereo4TipoCorrente = ordineAerei4[indiceAereo4];
+  aereo4X = -6;
+  aereo4UltimoMove = millis();
+  if (aereo4TipoCorrente == G4_TIPO_LENTO_DRITTO || aereo4TipoCorrente == G4_TIPO_DRITTO_VELOCISSIMO) {
+    aereo4YFissa = random(8, 52); // altezza casuale, solo per i profili "dritti"
+  }
+  statoGioco4 = G4_VOLA;
+}
+
+void aggiornaGioco4(unsigned long ora) {
+  switch (statoGioco4) {
+    case G4_ATTESA:
+      if (ora - attesaSpawnInizio4 >= G4_ATTESA_SPAWN) {
+        avviaProssimoAereo4();
+      }
+      break;
+
+    case G4_VOLA: {
+      float dt = (ora - aereo4UltimoMove) / 1000.0;
+      aereo4UltimoMove = ora;
+      aereo4X += velocitaAereo4(aereo4TipoCorrente) * dt;
+      if (aereo4X >= G4_ZONA_PALAZZI_X) {
+        statoGioco4 = G4_SCHIANTO_ESPLOSIONE;
+        schianto4Inizio = ora;
+      }
+      break;
+    }
+
+    case G4_COLPITO:
+      if (ora - colpito4Inizio >= G4_COLPITO_DURATA) {
+        indiceAereo4++;
+        if (indiceAereo4 >= 4) {
+          statoGioco4 = G4_VITTORIA;
+          vittoria4Inizio = ora;
+        } else {
+          statoGioco4 = G4_ATTESA;
+          attesaSpawnInizio4 = ora;
+        }
+      }
+      break;
+
+    case G4_SCHIANTO_ESPLOSIONE:
+      if (ora - schianto4Inizio >= G4_SCHIANTO_ESPLOSIONE_DURATA) {
+        statoGioco4 = G4_SCHIANTO_MACERIE;
+      }
+      break;
+
+    case G4_SCHIANTO_MACERIE:
+    case G4_VITTORIA:
+      break; // stati finali, congelati (fino al cambio minigioco)
+  }
+}
+
+void disegnaScenaGioco4() {
+  display.clearDisplay();
+
+  // Linea tratteggiata verticale (linea di tiro)
+  for (int y = 0; y < SCREEN_HEIGHT; y += 4) {
+    display.drawFastVLine(G4_LINEA_X, y, 2, SSD1306_WHITE);
+  }
+
+  switch (statoGioco4) {
+    case G4_SCHIANTO_ESPLOSIONE:
+      disegnaEdifici4();
+      disegnaEsplosioneMultipla4(millis() - schianto4Inizio);
+      break;
+
+    case G4_SCHIANTO_MACERIE:
+      disegnaMacerieUnificate4();
+      disegnaTestoCentrato4("GAME OVER", 1);
+      break;
+
+    case G4_VITTORIA:
+      disegnaEdificiVittoria4(millis() - vittoria4Inizio);
+      disegnaTestoCentrato4("YUW ON", 2);
+      break;
+
+    default:
+      disegnaEdifici4();
+      if (statoGioco4 == G4_VOLA) {
+        float y = calcolaAltezzaAereo4(aereo4TipoCorrente, aereo4X, aereo4YFissa);
+        disegnaAereo((int)round(aereo4X), (int)round(y), +1);
+      } else if (statoGioco4 == G4_COLPITO) {
+        disegnaColpito4(millis() - colpito4Inizio);
+      }
+      break;
+  }
+
+  disegnaContatoreProiettili4();
+  mostraSchermo();
+}
+
+// I tre palazzi intatti (usati in ogni stato tranne macerie/vittoria)
+void disegnaEdifici4() {
+  display.fillRect(G4_TALL_X1, G4_TALL_Y, G4_TALL_W, G4_TALL_H, SSD1306_WHITE);
+  display.fillRect(G4_SMALL_X, G4_SMALL_Y, G4_SMALL_W, G4_SMALL_H, SSD1306_WHITE);
+  display.fillRect(G4_TALL_X3, G4_TALL_Y, G4_TALL_W, G4_TALL_H, SSD1306_WHITE);
+  display.drawFastVLine(G4_TALL_X3 + G4_TALL_W / 2, G4_TALL_Y - G4_ANTENNA_H, G4_ANTENNA_H, SSD1306_WHITE);
+}
+
+// Aereo abbattuto: cade a terra e scoppia in particelle nel punto in cui è stato colpito
+void disegnaColpito4(unsigned long trascorso) {
+  int cx = (int)round(aereo4X);
+  disegnaEsplosioneCespuglio(cx, 58, trascorso);
+}
+
+// Esplosione grande su tutti e tre gli edifici (ancora in piedi mentre esplodono)
+void disegnaEsplosioneMultipla4(unsigned long trascorso) {
+  disegnaEsplosioneCespuglio(G4_TALL_X1 + G4_TALL_W / 2, G4_TALL_Y + 10, trascorso);
+  disegnaEsplosioneCespuglio(G4_SMALL_X + G4_SMALL_W / 2, G4_SMALL_Y + 6, trascorso + 120);
+  disegnaEsplosioneCespuglio(G4_TALL_X3 + G4_TALL_W / 2, G4_TALL_Y + 10, trascorso + 240);
+}
+
+// Tutti e tre diventati un'unica montagna di detriti fumante
+void disegnaMacerieUnificate4() {
+  int baseY = 61;
+  for (int i = 0; i < 10; i++) {
+    int x = G4_TALL_X1 + i * 4;
+    int larghezza = 3 + (i % 3);
+    int y = baseY - (i % 2) * 2;
+    display.drawFastHLine(x, y, larghezza, SSD1306_WHITE);
+  }
+  disegnaFumoMacerie(G4_TALL_X1 + 6, baseY - 4, millis());
+  disegnaFumoMacerie(G4_SMALL_X + 4, baseY - 4, millis() + 500);
+  disegnaFumoMacerie(G4_TALL_X3 + 6, baseY - 4, millis() + 900);
+}
+
+// Vittoria: i due palazzi alti restano intatti, solo il palazzetto centrale
+// esplode e diventa macerie fumanti; mezzo secondo dopo l'esplosione compare
+// l'effetto "serpentifero" sopra le sue macerie (passaggio dell'Easter egg completo).
+void disegnaEdificiVittoria4(unsigned long trascorso) {
+  display.fillRect(G4_TALL_X1, G4_TALL_Y, G4_TALL_W, G4_TALL_H, SSD1306_WHITE);
+  display.fillRect(G4_TALL_X3, G4_TALL_Y, G4_TALL_W, G4_TALL_H, SSD1306_WHITE);
+  display.drawFastVLine(G4_TALL_X3 + G4_TALL_W / 2, G4_TALL_Y - G4_ANTENNA_H, G4_ANTENNA_H, SSD1306_WHITE);
+
+  int cx = G4_SMALL_X + G4_SMALL_W / 2;
+  int cy = G4_SMALL_Y + G4_SMALL_H / 2;
+
+  if (trascorso < G4_VITTORIA_SERPENTINA_ATTESA) {
+    disegnaEsplosioneCespuglio(cx, cy, trascorso);
+  } else {
+    int baseY = G4_SMALL_Y + G4_SMALL_H - 2;
+    display.drawFastHLine(cx - 4, baseY, 3, SSD1306_WHITE);
+    display.drawFastHLine(cx - 1, baseY - 2, 4, SSD1306_WHITE);
+    display.drawFastHLine(cx + 2, baseY, 3, SSD1306_WHITE);
+    disegnaFumoMacerie(cx, baseY - 3, millis());
+
+    unsigned long trascorsoSerpentina = trascorso - G4_VITTORIA_SERPENTINA_ATTESA;
+    disegnaEsplosioneSerpentina(cx, cy, trascorsoSerpentina);
+  }
+}
+
+void disegnaContatoreProiettili4() {
+  display.setTextSize(1);
+  char buf[4];
+  snprintf(buf, sizeof(buf), "%d", proiettiliRimasti4);
+  int larghezza = 6 * (int)strlen(buf);
+  display.setCursor(SCREEN_WIDTH - larghezza - 2, 2);
+  display.print(buf);
+}
+
+void disegnaTestoCentrato4(const char* testo, int dimensione) {
+  display.setTextSize(dimensione);
+  int larghezza = 6 * dimensione * (int)strlen(testo);
+  int x = (SCREEN_WIDTH - larghezza) / 2;
+  if (x < 0) x = 0;
+  int y = (SCREEN_HEIGHT - 8 * dimensione) / 2;
+  display.setCursor(x, y);
+  display.print(testo);
 }

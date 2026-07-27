@@ -2,7 +2,8 @@ Minigioco 1
 "HOW MANY PLANES?"
 
 	TODO
--permetti di colpire l'antenna sempre. Ma fai l'effetto dell'easter egg solo dopo che abbatti la torre sinistra.
+-rendi meno probabile l'impatto con l'antenna
+
 
 ________________________________________________________
 
@@ -11,7 +12,8 @@ Minigioco 2
 
 	TODO
 -aggiungi easter eggs
--aggiungi il passaggio dell'easter egg completo
+
+. va bene 14-6 per il passaggio dell'easter egg?
 
 ________________________________________________________
 
