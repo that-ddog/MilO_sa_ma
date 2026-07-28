@@ -16,8 +16,8 @@
   - Adafruit SSD1306
 
   COLLEGAMENTI TIPICI ESP32-C3 Mini:
-  - OLED SDA  -> GPIO 8  (verifica il pinout della tua board)
-  - OLED SCL  -> GPIO 9  (verifica il pinout della tua board)
+  - OLED SDA  -> GPIO 6  (spostato da GPIO8: condivideva il pin col LED blu integrato)
+  - OLED SCL  -> GPIO 7  (spostato da GPIO9)
   - OLED VCC  -> 3V3
   - OLED GND  -> GND
   - Pulsante 1 -> GPIO 4  e GND (INPUT_PULLUP)
@@ -41,6 +41,10 @@ extern const unsigned char My_bitmap_uiramado[];
 #define SCREEN_HEIGHT 64
 #define OLED_RESET    -1     // -1 se il reset è condiviso con l'ESP32
 #define SCREEN_ADDRESS 0x3C  // indirizzo I2C tipico (a volte 0x3D)
+
+// Pin I2C espliciti (non i default GPIO8/9, per evitare il conflitto col LED blu)
+#define I2C_SDA_PIN 6
+#define I2C_SCL_PIN 7
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
@@ -205,6 +209,11 @@ void setup() {
 
   pinMode(BTN1_PIN, INPUT_PULLUP);
   pinMode(BTN2_PIN, INPUT_PULLUP);
+
+  // I2C su pin espliciti (SDA=6, SCL=7): il default (GPIO8/9) condivideva il
+  // GPIO8 con il LED blu integrato della board, causando luce fioca/tremolante
+  // durante la comunicazione con lo schermo. GPIO6/7 sono liberi da conflitti.
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
 
   if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
     Serial.println(F("Errore inizializzazione OLED"));
