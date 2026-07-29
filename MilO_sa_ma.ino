@@ -1789,14 +1789,14 @@ void mostraFinaleAlternativo() {
   display.clearDisplay();
 
   display.setTextSize(2);
-  int larghezza1 = 6 * 2 * strlen("FINALE");
+  int larghezza1 = 6 * 2 * strlen("BUSH");
   display.setCursor((SCREEN_WIDTH - larghezza1) / 2, 16);
-  display.print(F("FINALE"));
+  display.print(F("BUSH"));
 
   display.setTextSize(1);
-  int larghezza2 = 6 * 1 * strlen("ALTERNATIVO");
+  int larghezza2 = 6 * 1 * strlen("BUSHED");
   display.setCursor((SCREEN_WIDTH - larghezza2) / 2, 40);
-  display.print(F("ALTERNATIVO"));
+  display.print(F("BUSHED"));
 
   mostraSchermo();
 }
