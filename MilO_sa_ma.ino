@@ -53,14 +53,15 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 #define BTN2_PIN 21
 
 // ---------- NUMERO DI MINIGIOCHI ----------
-#define NUM_MINIGIOCHI 4
+#define NUM_MINIGIOCHI 5
 
 // ---------- MACCHINA A STATI ----------
 enum StatoGioco {
   MINIGIOCO_1 = 0,
   MINIGIOCO_2 = 1,
   MINIGIOCO_3 = 2,
-  MINIGIOCO_4 = 3
+  MINIGIOCO_4 = 3,
+  MINIGIOCO_5 = 4
 };
 
 StatoGioco statoCorrente = MINIGIOCO_1;
@@ -253,6 +254,9 @@ void loop() {
     case MINIGIOCO_4:
       loopMinigioco4();
       break;
+    case MINIGIOCO_5:
+      loopMinigioco5();
+      break;
   }
 }
 
@@ -286,13 +290,15 @@ const char* nomiMinigiochiRiga1[NUM_MINIGIOCHI] = {
   "HOW MANY",
   "PENTAGON",
   "BUSH",
-  "911"
+  "911",
+  "DOUBLE TOWER"
 };
 const char* nomiMinigiochiRiga2[NUM_MINIGIOCHI] = {
   "PLANES?",
   "DIAL",
   "HUNT",
-  "DOME"
+  "DOME",
+  "BUILDER"
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
@@ -435,6 +441,9 @@ void resetMinigiochi() {
 
   // Patto Slitherich: nuova partita, nuovo ordine casuale dei 4 aerei, munizioni piene
   iniziaGioco4();
+
+  // Double Tower Builder: nuova partita, torri azzerate alla base, punteggi a 0
+  iniziaGioco5();
 }
 
 int aereoX = 0;
@@ -1849,4 +1858,260 @@ void disegnaTestoCentrato4(const char* testo, int dimensione, int y) {
   if (x < 0) x = 0;
   display.setCursor(x, y);
   display.print(testo);
+}
+
+// =========================================================
+//   MINIGIOCO 5 - DOUBLE TOWER BUILDER
+// =========================================================
+// Due torri (sinistra e destra) crescono da una base fissa. Un solo cursore
+// rimbalza avanti e indietro su tutta la larghezza dello schermo, in alto:
+// quando premi un pulsante qualsiasi, si "rilascia" un blocco esattamente
+// dove si trova il cursore in quel momento.
+// - Se il cursore in quell'istante è sopra la fascia sinistra, il blocco
+//   riguarda la torre sinistra; se è sopra la fascia destra, quella destra;
+//   se è nella "terra di mezzo" tra le due, il rilascio non ha alcun effetto.
+// - Il blocco si aggancia solo se si sovrappone abbastanza al blocco in cima
+//   alla torre: in quel caso la torre cresce di un piano, il punteggio di
+//   quella torre sale di 1, e il suo timer torna a 10 secondi. Se non si
+//   sovrappone a sufficienza, il blocco va perso ma non succede altro.
+// - Ogni torre ha il proprio timer circolare (in basso a sinistra/destra):
+//   se per 10 secondi non arriva nessun blocco valido su quella torre, la
+//   torre esplode e il gioco finisce (per entrambe).
+// - Man mano che una torre cresce, l'inquadratura segue verso l'alto: il
+//   blocco più recente resta sempre alla stessa altezza fissa a schermo.
+// - Punteggio finale esattamente 6 (sinistra) e 7 (destra) al game over:
+//   scatta l'effetto "serpentifero", il passaggio dell'Easter egg completo
+//   di questo gioco.
+
+// ---- Geometria ----
+const int G5_TOP_BLOCK_Y = 14;      // altezza fissa a cui sta sempre il blocco più recente
+const int G5_BLOCK_H = 5;           // altezza di ogni piano
+const int G5_BLOCK_W_BASE = 20;     // larghezza della base iniziale di ciascuna torre
+const int G5_BLOCK_W_LANCIO = 16;   // larghezza del blocco che si rilascia dal cursore
+const int G5_MAX_BLOCCHI = 60;      // limite di sicurezza (altezza massima gestibile)
+const float G5_MIN_OVERLAP = 3.0;   // sovrapposizione minima perché il blocco si agganci
+
+const int G5_LEFT_ZONE_MIN = 2;
+const int G5_LEFT_ZONE_MAX = 56;
+const int G5_RIGHT_ZONE_MIN = 72;
+const int G5_RIGHT_ZONE_MAX = 126;
+const int G5_LEFT_BASE_CX = 29;     // centro della base sinistra
+const int G5_RIGHT_BASE_CX = 99;    // centro della base destra
+
+const int G5_CURSORE_Y = 6;
+const float G5_CURSORE_VEL = 60.0;  // px/sec
+
+const unsigned long G5_TIMER_DURATA = 10000UL; // 10 secondi
+
+// ---- Stato della partita ----
+enum StatoGioco5 { G5_GIOCANDO, G5_ESPLOSIONE, G5_FINE };
+StatoGioco5 statoGioco5 = G5_GIOCANDO;
+
+int16_t blocchiX5[2][G5_MAX_BLOCCHI]; // centro orizzontale di ogni blocco, per torre
+uint8_t blocchiW5[2][G5_MAX_BLOCCHI]; // larghezza di ogni blocco, per torre
+int numBlocchi5[2] = { 1, 1 };        // quanti blocchi ha ciascuna torre (1 = solo la base)
+int punteggio5[2] = { 0, 0 };
+unsigned long timerUltimoBlocco5[2] = { 0, 0 };
+
+float cursore5X = 0;
+int cursore5Dir = 1; // +1 = va a destra, -1 = va a sinistra
+unsigned long cursore5UltimoMove = 0;
+
+int torreEsplosa5 = -1; // quale torre (0 o 1) ha fatto scadere il timer
+unsigned long esplosione5Inizio = 0;
+const unsigned long G5_ESPLOSIONE_DURATA = 900;
+
+unsigned long fine5Inizio = 0;
+bool easterEgg5Combo = false; // true se punteggio 6 sinistra / 7 destra al game over
+const unsigned long G5_SERPENTINA_ATTESA = 800;
+
+// Nuova partita: entrambe le torri azzerate alla sola base, punteggi a 0,
+// timer ripartiti da ora. Chiamata da resetMinigiochi() ad ogni cambio minigioco.
+void iniziaGioco5() {
+  for (int i = 0; i < 2; i++) {
+    numBlocchi5[i] = 1;
+    blocchiX5[i][0] = (i == 0) ? G5_LEFT_BASE_CX : G5_RIGHT_BASE_CX;
+    blocchiW5[i][0] = G5_BLOCK_W_BASE;
+    punteggio5[i] = 0;
+    timerUltimoBlocco5[i] = millis();
+  }
+  cursore5X = 0;
+  cursore5Dir = 1;
+  cursore5UltimoMove = millis();
+  statoGioco5 = G5_GIOCANDO;
+  torreEsplosa5 = -1;
+  easterEgg5Combo = false;
+}
+
+void loopMinigioco5() {
+  unsigned long ora = millis();
+  gestisciInputGioco5();
+  aggiornaGioco5(ora);
+  disegnaScenaGioco5();
+}
+
+// Un pulsante qualsiasi (singolo, non la combo di cambio minigioco) rilascia un blocco
+void gestisciInputGioco5() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+
+  bool btn1 = digitalRead(BTN1_PIN);
+  bool btn2 = digitalRead(BTN2_PIN);
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+
+  if (!entrambiPremuti && statoGioco5 == G5_GIOCANDO) {
+    bool premuto = (prevBtn1 == HIGH && btn1 == LOW) || (prevBtn2 == HIGH && btn2 == LOW);
+    if (premuto) rilasciaBlocco5();
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+// Rilascia il blocco nel punto in cui si trova il cursore in questo istante
+void rilasciaBlocco5() {
+  int target = -1;
+  if (cursore5X >= G5_LEFT_ZONE_MIN && cursore5X <= G5_LEFT_ZONE_MAX) target = 0;
+  else if (cursore5X >= G5_RIGHT_ZONE_MIN && cursore5X <= G5_RIGHT_ZONE_MAX) target = 1;
+  if (target == -1) return; // terra di mezzo: nessun effetto
+  if (numBlocchi5[target] >= G5_MAX_BLOCCHI) return; // sicurezza
+
+  int topIdx = numBlocchi5[target] - 1;
+  float topCenter = blocchiX5[target][topIdx];
+  float topW = blocchiW5[target][topIdx];
+  float topLeft = topCenter - topW / 2.0;
+  float topRight = topCenter + topW / 2.0;
+
+  float nuovoLeft = cursore5X - G5_BLOCK_W_LANCIO / 2.0;
+  float nuovoRight = cursore5X + G5_BLOCK_W_LANCIO / 2.0;
+
+  float overlapLeft = max(nuovoLeft, topLeft);
+  float overlapRight = min(nuovoRight, topRight);
+  float overlapW = overlapRight - overlapLeft;
+
+  if (overlapW < G5_MIN_OVERLAP) return; // mancato: nessun blocco, nessun reset, nessun punto
+
+  float nuovoCentro = (overlapLeft + overlapRight) / 2.0;
+  blocchiX5[target][numBlocchi5[target]] = (int16_t)round(nuovoCentro);
+  blocchiW5[target][numBlocchi5[target]] = (uint8_t)round(overlapW);
+  numBlocchi5[target]++;
+  punteggio5[target]++;
+  timerUltimoBlocco5[target] = millis();
+}
+
+void aggiornaGioco5(unsigned long ora) {
+  if (statoGioco5 == G5_GIOCANDO) {
+    float dt = (ora - cursore5UltimoMove) / 1000.0;
+    cursore5UltimoMove = ora;
+    cursore5X += cursore5Dir * G5_CURSORE_VEL * dt;
+    if (cursore5X <= 0) { cursore5X = 0; cursore5Dir = 1; }
+    if (cursore5X >= SCREEN_WIDTH) { cursore5X = SCREEN_WIDTH; cursore5Dir = -1; }
+
+    for (int i = 0; i < 2; i++) {
+      if (ora - timerUltimoBlocco5[i] >= G5_TIMER_DURATA) {
+        torreEsplosa5 = i;
+        statoGioco5 = G5_ESPLOSIONE;
+        esplosione5Inizio = ora;
+        easterEgg5Combo = (punteggio5[0] == 6 && punteggio5[1] == 7);
+        break;
+      }
+    }
+  } else if (statoGioco5 == G5_ESPLOSIONE) {
+    if (ora - esplosione5Inizio >= G5_ESPLOSIONE_DURATA) {
+      statoGioco5 = G5_FINE;
+      fine5Inizio = ora;
+    }
+  }
+  // G5_FINE: stato finale, congelato (a parte l'eventuale serpentina animata)
+}
+
+void disegnaScenaGioco5() {
+  display.clearDisplay();
+
+  disegnaTorre5(0);
+  disegnaTorre5(1);
+
+  if (statoGioco5 == G5_GIOCANDO) {
+    disegnaCursoreGioco5();
+    disegnaTimerCircolare5(0);
+    disegnaTimerCircolare5(1);
+  } else if (statoGioco5 == G5_ESPLOSIONE) {
+    disegnaEsplosioneTorre5(millis() - esplosione5Inizio);
+  } else if (statoGioco5 == G5_FINE) {
+    disegnaFineGioco5();
+  }
+
+  disegnaPunteggi5();
+  mostraSchermo();
+}
+
+// Disegna la torre "dal basso": il blocco più recente resta sempre a
+// G5_TOP_BLOCK_Y, quelli più vecchi scendono sotto (l'inquadratura segue
+// automaticamente la crescita, senza bisogno di calcolare uno scroll esplicito)
+void disegnaTorre5(int torre) {
+  int topIdx = numBlocchi5[torre] - 1;
+  for (int k = topIdx; k >= 0; k--) {
+    int livelliDalTop = topIdx - k;
+    int y = G5_TOP_BLOCK_Y + livelliDalTop * G5_BLOCK_H;
+    if (y > SCREEN_HEIGHT) break; // sotto lo schermo, il resto non serve disegnarlo
+    int w = blocchiW5[torre][k];
+    int x = blocchiX5[torre][k] - w / 2;
+    display.fillRect(x, y, w, G5_BLOCK_H, SSD1306_WHITE);
+  }
+}
+
+void disegnaCursoreGioco5() {
+  int x = (int)round(cursore5X) - G5_BLOCK_W_LANCIO / 2;
+  display.drawRect(x, G5_CURSORE_Y, G5_BLOCK_W_LANCIO, 4, SSD1306_WHITE);
+}
+
+// Timer circolare: si "svuota" a fette (come una torta), da mezzogiorno in
+// senso orario, man mano che i 10 secondi passano
+void disegnaTimerCircolare5(int torre) {
+  int cx = (torre == 0) ? 10 : 118;
+  int cy = 56;
+  int raggio = 7;
+
+  unsigned long trascorsoTimer = millis() - timerUltimoBlocco5[torre];
+  unsigned long rimanente = (trascorsoTimer >= G5_TIMER_DURATA) ? 0 : (G5_TIMER_DURATA - trascorsoTimer);
+
+  display.drawCircle(cx, cy, raggio, SSD1306_WHITE);
+  float frazione = (float)rimanente / (float)G5_TIMER_DURATA;
+  int gradiTotali = (int)(frazione * 360);
+  for (int g = 0; g <= gradiTotali; g += 8) {
+    float rad = (g - 90) * PI / 180.0;
+    int x2 = cx + (int)round(cos(rad) * raggio);
+    int y2 = cy + (int)round(sin(rad) * raggio);
+    display.drawLine(cx, cy, x2, y2, SSD1306_WHITE);
+  }
+}
+
+void disegnaEsplosioneTorre5(unsigned long trascorso) {
+  int topIdx = numBlocchi5[torreEsplosa5] - 1;
+  int cx = blocchiX5[torreEsplosa5][topIdx];
+  disegnaEsplosioneCespuglio(cx, G5_TOP_BLOCK_Y, trascorso);
+}
+
+void disegnaFineGioco5() {
+  if (easterEgg5Combo && (millis() - fine5Inizio >= G5_SERPENTINA_ATTESA)) {
+    int topIdx = numBlocchi5[torreEsplosa5] - 1;
+    int cx = blocchiX5[torreEsplosa5][topIdx];
+    unsigned long trascorsoSerpentina = millis() - fine5Inizio - G5_SERPENTINA_ATTESA;
+    disegnaEsplosioneSerpentina(cx, G5_TOP_BLOCK_Y, trascorsoSerpentina);
+  }
+  disegnaTestoCentrato4("GAME OVER", 1, 4); // riusa la funzione generica già scritta per il minigioco 4
+}
+
+void disegnaPunteggi5() {
+  display.setTextSize(1);
+  char buf[4];
+
+  snprintf(buf, sizeof(buf), "%d", punteggio5[0]);
+  display.setCursor(2, 2);
+  display.print(buf);
+
+  snprintf(buf, sizeof(buf), "%d", punteggio5[1]);
+  int larghezza = 6 * (int)strlen(buf);
+  display.setCursor(SCREEN_WIDTH - larghezza - 2, 2);
+  display.print(buf);
 }
