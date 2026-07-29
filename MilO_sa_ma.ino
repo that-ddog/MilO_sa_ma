@@ -286,13 +286,13 @@ const char* nomiMinigiochiRiga1[NUM_MINIGIOCHI] = {
   "HOW MANY",
   "PENTAGON",
   "BUSH",
-  "PATTO"
+  "911"
 };
 const char* nomiMinigiochiRiga2[NUM_MINIGIOCHI] = {
   "PLANES?",
   "DIAL",
   "HUNT",
-  "SLITHERICH"
+  "DOME"
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
@@ -1043,10 +1043,10 @@ void controllaEasterEgg2() {
   }
 }
 
-// EASTER EGG #3: combinazione simmetrica 2 e 2 — mostra l'effetto "serpentifero"
+// EASTER EGG #3: combinazione 14 sinistra e 6 destra — mostra l'effetto "serpentifero"
 // (lo stesso di quando si abbatte l'antenna in HOW MANY PLANES?) al centro del pentagono.
 void controllaEasterEgg3() {
-  if (streakSinistra == 2 && streakDestra == 2) {
+  if (streakSinistra == 14 && streakDestra == 6) {
     attivaEasterEgg3();
   }
 }
@@ -1263,7 +1263,7 @@ void loopMinigioco3() {
         // Una volta su 6, finale a sorpresa: il cespuglio esplode anche dopo
         // la bandierina, poi (dopo una pausa) compare l'effetto "serpentifero"
         // sul punto del cespuglio, prima della schermata finale alternativa.
-        if (random(0, 1) == 0) {
+        if (random(0, 6) == 0) {
           bushDistrutto[bushBersaglio] = true;
           statoDopoEsplosione = BUSH_SERPENTINA;
           statoBush3 = BUSH_ESPLOSIONE;
@@ -1750,12 +1750,12 @@ void disegnaScenaGioco4() {
 
     case G4_SCHIANTO_MACERIE:
       disegnaMacerieUnificate4();
-      disegnaTestoCentrato4("GAME OVER", 1);
+      disegnaTestoCentrato4("GAY MOVER", 1, 4);
       break;
 
     case G4_VITTORIA:
       disegnaEdificiVittoria4(millis() - vittoria4Inizio);
-      disegnaTestoCentrato4("YUW ON", 2);
+      disegnaTestoCentrato4("YUW ON", 2, 2);
       break;
 
     default:
@@ -1842,12 +1842,11 @@ void disegnaContatoreProiettili4() {
   display.print(buf);
 }
 
-void disegnaTestoCentrato4(const char* testo, int dimensione) {
+void disegnaTestoCentrato4(const char* testo, int dimensione, int y) {
   display.setTextSize(dimensione);
   int larghezza = 6 * dimensione * (int)strlen(testo);
   int x = (SCREEN_WIDTH - larghezza) / 2;
   if (x < 0) x = 0;
-  int y = (SCREEN_HEIGHT - 8 * dimensione) / 2;
   display.setCursor(x, y);
   display.print(testo);
 }
