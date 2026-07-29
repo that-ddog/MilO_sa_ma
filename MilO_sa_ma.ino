@@ -67,6 +67,43 @@ enum StatoGioco {
 StatoGioco statoCorrente = MINIGIOCO_1;
 bool statoAppenaCambiato = true;  // per mostrare "MINIGIOCO #" una volta sola
 
+// =========================================================
+//   MODALITÀ SEGRETA
+// =========================================================
+// Traccia, per ogni minigioco (indice = NUM_MINIGIOCHI), se il suo effetto
+// "serpentifero" (il passaggio dell'Easter egg completo di quel gioco) è già
+// stato visto ALMENO UNA VOLTA da quando la console è accesa, in qualsiasi
+// ordine. Questi flag NON si azzerano mai tra un minigioco e l'altro (a
+// differenza di resetMinigiochi()) — solo lo spegnimento/riaccensione li resetta,
+// dato che sono semplici variabili in RAM.
+// Appena TUTTI e NUM_MINIGIOCHI risultano true, scatta la Modalità Segreta:
+// uno stato bloccante da cui non si esce se non spegnendo la console.
+bool serpentinaVista[NUM_MINIGIOCHI] = { false, false, false, false, false };
+bool modalitaSegretaAttiva = false;
+
+// Chiamata da ciascun minigioco nel preciso istante in cui il SUO effetto
+// serpentifero scatta per la prima volta in questa sessione di accensione.
+void registraSerpentinaVista(int indiceGioco) {
+  serpentinaVista[indiceGioco] = true;
+  controllaModalitaSegreta();
+}
+
+void controllaModalitaSegreta() {
+  for (int i = 0; i < NUM_MINIGIOCHI; i++) {
+    if (!serpentinaVista[i]) return; // manca ancora almeno un minigioco
+  }
+  modalitaSegretaAttiva = true;
+}
+
+// Placeholder: per ora solo una schermata fissa. Qui dentro andrà il
+// libricino sfogliabile (in attesa del PDF).
+void disegnaModalitaSegreta() {
+  display.clearDisplay();
+  disegnaTestoCentrato4("MODALITA", 2, 18);
+  disegnaTestoCentrato4("SEGRETA", 2, 38);
+  mostraSchermo();
+}
+
 // Debounce / gestione pressione combinata
 unsigned long ultimoCambioStato = 0;
 const unsigned long DEBOUNCE_CAMBIO_STATO = 400; // ms
@@ -233,6 +270,13 @@ void setup() {
 //                      LOOP PRINCIPALE
 // =========================================================
 void loop() {
+  if (modalitaSegretaAttiva) {
+    // Nessuna via d'uscita da qui, nemmeno la combo dei due pulsanti:
+    // l'unico modo per tornare al gioco normale è spegnere e riaccendere.
+    disegnaModalitaSegreta();
+    return;
+  }
+
   gestisciCambioStato();
 
   if (statoAppenaCambiato) {
@@ -291,41 +335,59 @@ const char* nomiMinigiochiRiga1[NUM_MINIGIOCHI] = {
   "PENTAGON",
   "BUSH",
   "911",
-  "DOUBLE TOWER"
+  "DOUBLE"
 };
 const char* nomiMinigiochiRiga2[NUM_MINIGIOCHI] = {
   "PLANES?",
   "DIAL",
   "HUNT",
   "DOME",
+  "TOWER"
+};
+// Terza riga opzionale: stringa vuota = titolo su due righe come al solito.
+// Usata solo dal minigioco 5, per spezzare "DOUBLE TOWER BUILDER" su tre
+// parole corte invece di due lunghe, così può restare a dimensione grande.
+const char* nomiMinigiochiRiga3[NUM_MINIGIOCHI] = {
+  "",
+  "",
+  "",
+  "",
   "BUILDER"
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
   display.clearDisplay();
 
-  const char* riga1 = nomiMinigiochiRiga1[(int)stato];
-  const char* riga2 = nomiMinigiochiRiga2[(int)stato];
+  const char* righe[3] = {
+    nomiMinigiochiRiga1[(int)stato],
+    nomiMinigiochiRiga2[(int)stato],
+    nomiMinigiochiRiga3[(int)stato]
+  };
+  int numRighe = (strlen(righe[2]) > 0) ? 3 : 2; // terza riga solo se non vuota
 
-  int lunMax = max((int)strlen(riga1), (int)strlen(riga2));
+  int lunMax = 0;
+  for (int i = 0; i < numRighe; i++) {
+    int l = (int)strlen(righe[i]);
+    if (l > lunMax) lunMax = l;
+  }
   int dimensioneTesto = (lunMax > 8) ? 1 : 2;
   display.setTextSize(dimensioneTesto);
 
   int larghezzaCarattere = 6 * dimensioneTesto;  // ~6px per carattere * fattore di scala
   int altezzaRiga = 8 * dimensioneTesto;         // ~8px per riga * fattore di scala
+  int spazioTraRighe = 3;
+  int blocco = numRighe * altezzaRiga + (numRighe - 1) * spazioTraRighe;
+  int yIniziale = (SCREEN_HEIGHT - blocco) / 2;
+  if (yIniziale < 0) yIniziale = 0;
 
-  int y1 = (dimensioneTesto == 2) ? 14 : 22;
-  int y2 = y1 + altezzaRiga + 3;
+  for (int i = 0; i < numRighe; i++) {
+    int y = yIniziale + i * (altezzaRiga + spazioTraRighe);
+    int x = (SCREEN_WIDTH - larghezzaCarattere * (int)strlen(righe[i])) / 2;
+    if (x < 0) x = 0;
+    display.setCursor(x, y);
+    display.print(righe[i]);
+  }
 
-  int x1 = (SCREEN_WIDTH - larghezzaCarattere * (int)strlen(riga1)) / 2;
-  int x2 = (SCREEN_WIDTH - larghezzaCarattere * (int)strlen(riga2)) / 2;
-  if (x1 < 0) x1 = 0;
-  if (x2 < 0) x2 = 0;
-
-  display.setCursor(x1, y1);
-  display.print(riga1);
-  display.setCursor(x2, y2);
-  display.print(riga2);
   mostraSchermo();
 }
 
@@ -561,6 +623,7 @@ void aggiornaAereo(unsigned long ora) {
           antennaAbbattuta = true;
           contaAereiPalazzo[1]++; // conta come un colpo preso dal palazzo destro
           avviaEsplosioneAntenna(ANTENNA_X, BUILDING_Y - ANTENNA_H / 2);
+          registraSerpentinaVista(0); // Easter egg completo del minigioco 1
         }
       }
       if (statoAereo1 == AEREO_VOLA && (aereoX < -20 || aereoX > 148)) {
@@ -902,7 +965,7 @@ const int PENTAGON_CX = 64;   // centro orizzontale schermo
 const int PENTAGON_CY = 36;   // leggermente sotto il centro verticale (lascia spazio al titolo iniziale)
 const int PENTAGON_R = 22;    // raggio del pentagono
 const int PENTAGON_SPESSORE = 10; // spessore del contorno in pixel
-const float PENTAGON_VELOCITA_GRADI_SEC = 270.0; // velocità di rotazione (gradi al secondo) — +50%
+const float PENTAGON_VELOCITA_GRADI_SEC = 360.0; // velocità di rotazione (gradi al secondo) — 1 giro/sec
 
 float pentagonAngolo = 0;                 // angolo corrente di disegno (gradi, può crescere/scendere senza limiti)
 // pentagonUltimoAggiornamento è dichiarata in cima al file (serve anche a resetMinigiochi())
@@ -1075,6 +1138,7 @@ unsigned long easterEgg3Inizio = 0;
 void attivaEasterEgg3() {
   easterEgg3Attivo = true;
   easterEgg3Inizio = millis();
+  registraSerpentinaVista(1); // Easter egg completo del minigioco 2
 }
 
 void mostraEasterEgg1() {
@@ -1277,6 +1341,7 @@ void loopMinigioco3() {
           statoDopoEsplosione = BUSH_SERPENTINA;
           statoBush3 = BUSH_ESPLOSIONE;
           esplosione3Inizio = ora;
+          registraSerpentinaVista(2); // Easter egg completo del minigioco 3
         } else {
           statoBush3 = BUSH_TROVATO;
         }
@@ -1501,7 +1566,7 @@ void mostraBushTrovato() {
   //   display.drawBitmap(x, y, nome_bitmap, larghezza, altezza, SSD1306_WHITE);
   display.setTextSize(2);
   display.setCursor(10, 24);
-  display.print(F("TROVATO!"));
+  display.print(F("BUSHED"));
   mostraSchermo();
 }
 
@@ -1512,14 +1577,14 @@ void mostraFinaleAlternativo() {
   display.clearDisplay();
 
   display.setTextSize(2);
-  int larghezza1 = 6 * 2 * strlen("FINALE");
+  int larghezza1 = 6 * 2 * strlen("BUSH");
   display.setCursor((SCREEN_WIDTH - larghezza1) / 2, 16);
-  display.print(F("FINALE"));
+  display.print(F("BUSH"));
 
   display.setTextSize(1);
-  int larghezza2 = 6 * 1 * strlen("ALTERNATIVO");
+  int larghezza2 = 6 * 1 * strlen("OFFED");
   display.setCursor((SCREEN_WIDTH - larghezza2) / 2, 40);
-  display.print(F("ALTERNATIVO"));
+  display.print(F("OFFED"));
 
   mostraSchermo();
 }
@@ -1724,6 +1789,7 @@ void aggiornaGioco4(unsigned long ora) {
         if (indiceAereo4 >= 4) {
           statoGioco4 = G4_VITTORIA;
           vittoria4Inizio = ora;
+          registraSerpentinaVista(3); // Easter egg completo del minigioco 4
         } else {
           statoGioco4 = G4_ATTESA;
           attesaSpawnInizio4 = ora;
@@ -1746,28 +1812,25 @@ void aggiornaGioco4(unsigned long ora) {
 void disegnaScenaGioco4() {
   display.clearDisplay();
 
-  // Linea tratteggiata verticale (linea di tiro)
-  for (int y = 0; y < SCREEN_HEIGHT; y += 4) {
-    display.drawFastVLine(G4_LINEA_X, y, 2, SSD1306_WHITE);
-  }
-
   switch (statoGioco4) {
     case G4_SCHIANTO_ESPLOSIONE:
+      disegnaLineaTiro4();
       disegnaEdifici4();
       disegnaEsplosioneMultipla4(millis() - schianto4Inizio);
       break;
 
     case G4_SCHIANTO_MACERIE:
       disegnaMacerieUnificate4();
-      disegnaTestoCentrato4("GAY MOVER", 1, 4);
+      disegnaTestoCentrato4("GAY MOVER", 2, 4);
       break;
 
     case G4_VITTORIA:
       disegnaEdificiVittoria4(millis() - vittoria4Inizio);
-      disegnaTestoCentrato4("YUW ON", 2, 2);
+      disegnaTestoCentrato4("YUW ON", 3, 2);
       break;
 
     default:
+      disegnaLineaTiro4();
       disegnaEdifici4();
       if (statoGioco4 == G4_VOLA) {
         float y = calcolaAltezzaAereo4(aereo4TipoCorrente, aereo4X, aereo4YFissa);
@@ -1780,6 +1843,14 @@ void disegnaScenaGioco4() {
 
   disegnaContatoreProiettili4();
   mostraSchermo();
+}
+
+// Linea tratteggiata verticale (linea di tiro) — non compare più negli stati
+// finali (macerie/vittoria), solo mentre si gioca davvero
+void disegnaLineaTiro4() {
+  for (int y = 0; y < SCREEN_HEIGHT; y += 4) {
+    display.drawFastVLine(G4_LINEA_X, y, 2, SSD1306_WHITE);
+  }
 }
 
 // I tre palazzi intatti (usati in ogni stato tranne macerie/vittoria)
@@ -2013,6 +2084,7 @@ void aggiornaGioco5(unsigned long ora) {
         statoGioco5 = G5_ESPLOSIONE;
         esplosione5Inizio = ora;
         easterEgg5Combo = (punteggio5[0] == 6 && punteggio5[1] == 7);
+        if (easterEgg5Combo) registraSerpentinaVista(4); // Easter egg completo del minigioco 5
         break;
       }
     }
