@@ -35,6 +35,9 @@
 extern const unsigned char obama_obamu[];
 // Logo di apertura (128x64), definito nel tab "uiramado.ino"
 extern const unsigned char My_bitmap_uiramado[];
+// Testi del libro "El Matador", definiti nel tab "Mata.ino"
+extern const char* elMatadorAforismi[];
+extern const int NUM_AFORISMI_MATADOR;
 
 // ---------- CONFIGURAZIONE SCHERMO ----------
 #define SCREEN_WIDTH 128
@@ -80,6 +83,13 @@ bool statoAppenaCambiato = true;  // per mostrare "MINIGIOCO #" una volta sola
 // uno stato bloccante da cui non si esce se non spegnendo la console.
 bool serpentinaVista[NUM_MINIGIOCHI] = { false, false, false, false, false };
 bool modalitaSegretaAttiva = false;
+unsigned long modalitaSegretaInizio = 0;
+// scrollLinea = indice della riga (0-based) del libro "virtuale" mostrata in
+// cima allo schermo. -1 = si è ancora sulla copertina. Dichiarata qui perché
+// usata da controllaModalitaSegreta() più sotto; la logica vera e propria è
+// nella sezione dedicata alla lettura del libro.
+long scrollLinea = -1;
+long totaleRigheLibro = -1; // calcolata una sola volta alla bisogna (cache)
 
 // Chiamata da ciascun minigioco nel preciso istante in cui il SUO effetto
 // serpentifero scatta per la prima volta in questa sessione di accensione.
@@ -93,15 +103,217 @@ void controllaModalitaSegreta() {
     if (!serpentinaVista[i]) return; // manca ancora almeno un minigioco
   }
   modalitaSegretaAttiva = true;
+  modalitaSegretaInizio = millis();
+  scrollLinea = -1; // si riparte sempre dalla copertina
 }
 
-// Placeholder: per ora solo una schermata fissa. Qui dentro andrà il
-// libricino sfogliabile (in attesa del PDF).
-void disegnaModalitaSegreta() {
+// ---- Fasi della Modalità Segreta ----
+// 1) "MODALITA SEGRETA" per 2 secondi (fissa, nessun input)
+// 2) Libro sfogliabile: pagina 0 = copertina ("EL MATADOR" / "edizione
+//    digitale"), pagine successive = un aforisma ciascuna. BTN1 = pagina
+//    precedente, BTN2 = pagina successiva. Nessuna combo di uscita: si
+//    resta qui finché non si spegne e riaccende la console.
+const unsigned long MS_DURATA_ANNUNCIO = 2000;
+
+void loopModalitaSegreta() {
+  unsigned long ora = millis();
+
+  if (ora - modalitaSegretaInizio < MS_DURATA_ANNUNCIO) {
+    display.clearDisplay();
+    disegnaTestoCentrato4("MODALITA", 2, 18);
+    disegnaTestoCentrato4("SEGRETA", 2, 38);
+    mostraSchermo();
+    return;
+  }
+
+  gestisciInputLibro();
+  disegnaPaginaLibro();
+}
+
+// ---- Impaginazione del testo ----
+const int LIBRO_MAX_CARATTERI = 21; // caratteri per riga (a font size1, ci stanno in 128px)
+const int LIBRO_RIGHE_VISIBILI = 7; // righe di testo visibili contemporaneamente
+const unsigned long LIBRO_SCROLL_INTERVALLO = 120; // ms tra una riga e la successiva tenendo premuto
+
+// scrollLinea / totaleRigheLibro: dichiarate in cima al file (servono anche a
+// controllaModalitaSegreta()). Il libro intero (tutti gli aforismi concatenati,
+// ciascuno seguito da una riga vuota separatrice) viene trattato come un unico
+// testo scorrevole, così le lettere restano sempre a piena dimensione: tenendo
+// premuto un pulsante si scorre riga per riga, come con la rotellina del
+// mouse, invece di saltare a pagine fisse.
+
+void gestisciInputLibro() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+  static unsigned long prossimoScroll = 0;
+
+  bool btn1 = digitalRead(BTN1_PIN); // sinistro = scorri su
+  bool btn2 = digitalRead(BTN2_PIN); // destro = scorri giù
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+  unsigned long ora = millis();
+
+  if (!entrambiPremuti) {
+    if (btn1 == LOW) {
+      if (prevBtn1 == HIGH || ora >= prossimoScroll) {
+        scrollSu();
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    } else if (btn2 == LOW) {
+      if (prevBtn2 == HIGH || ora >= prossimoScroll) {
+        scrollGiu();
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    }
+  }
+  // Se entrambi premuti insieme: nessun effetto, di proposito — qui non
+  // esiste alcuna combo di uscita.
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+void scrollSu() {
+  if (scrollLinea > -1) scrollLinea--;
+}
+
+void scrollGiu() {
+  assicuraTotaleRighe();
+  if (scrollLinea < totaleRigheLibro - 1) scrollLinea++;
+}
+
+void assicuraTotaleRighe() {
+  if (totaleRigheLibro >= 0) return; // già calcolata
+  long tot = 0;
+  for (int i = 0; i < NUM_AFORISMI_MATADOR; i++) {
+    tot += contaRigheTotali(elMatadorAforismi[i], LIBRO_MAX_CARATTERI) + 1; // +1 riga vuota separatrice
+  }
+  totaleRigheLibro = tot;
+}
+
+// Dato un indice di riga globale (nel libro concatenato), trova a quale
+// aforisma appartiene e quale sua riga locale rappresenta — oppure indica
+// che è la riga vuota separatrice tra un aforisma e il successivo.
+void trovaRigaGlobale(long globalLine, int &aforisma, int &rigaLocale, bool &separatore) {
+  long rimanente = globalLine;
+  for (int i = 0; i < NUM_AFORISMI_MATADOR; i++) {
+    int righe = contaRigheTotali(elMatadorAforismi[i], LIBRO_MAX_CARATTERI);
+    int blocco = righe + 1;
+    if (rimanente < blocco) {
+      aforisma = i;
+      if (rimanente < righe) {
+        rigaLocale = (int)rimanente;
+        separatore = false;
+      } else {
+        rigaLocale = -1;
+        separatore = true;
+      }
+      return;
+    }
+    rimanente -= blocco;
+  }
+  aforisma = NUM_AFORISMI_MATADOR - 1;
+  rigaLocale = -1;
+  separatore = true; // oltre la fine del libro
+}
+
+void disegnaPaginaLibro() {
   display.clearDisplay();
-  disegnaTestoCentrato4("MODALITA", 2, 18);
-  disegnaTestoCentrato4("SEGRETA", 2, 38);
+
+  if (scrollLinea < 0) {
+    // Copertina
+    disegnaTestoCentrato4("EL MATADOR", 2, 20);
+    disegnaTestoCentrato4("edizione digitale", 1, 42);
+  } else {
+    assicuraTotaleRighe();
+    display.setTextSize(1);
+
+    char buf[24];
+    int aforismaInCima = -1;
+
+    for (int r = 0; r < LIBRO_RIGHE_VISIBILI; r++) {
+      long globalLine = scrollLinea + r;
+      if (globalLine >= totaleRigheLibro) break;
+
+      int aforisma, rigaLocale;
+      bool separatore;
+      trovaRigaGlobale(globalLine, aforisma, rigaLocale, separatore);
+      if (r == 0) aforismaInCima = aforisma;
+
+      if (!separatore) {
+        estraiRigaTesto(elMatadorAforismi[aforisma], LIBRO_MAX_CARATTERI, rigaLocale, buf, sizeof(buf));
+        display.setCursor(2, 2 + r * 8);
+        display.print(buf);
+      }
+      // se è la riga separatrice, non disegno nulla: resta vuota
+    }
+
+    // Indicatore in basso a destra: aforisma attualmente in cima allo schermo
+    if (aforismaInCima >= 0) {
+      char info[12];
+      snprintf(info, sizeof(info), "%d/%d", aforismaInCima + 1, NUM_AFORISMI_MATADOR);
+      int larghezza = 6 * (int)strlen(info);
+      display.setCursor(SCREEN_WIDTH - larghezza - 2, SCREEN_HEIGHT - 10);
+      display.print(info);
+    }
+  }
+
   mostraSchermo();
+}
+
+// Conta quante righe servirebbero IN TOTALE per un testo, andando a capo ogni
+// "maxCaratteri" senza spezzare le parole a metà
+int contaRigheTotali(const char* testo, int maxCaratteri) {
+  int len = (int)strlen(testo);
+  int pos = 0;
+  int righe = 0;
+  while (pos < len) {
+    int fine = pos + maxCaratteri;
+    if (fine >= len) {
+      fine = len;
+    } else {
+      int taglio = fine;
+      while (taglio > pos && testo[taglio] != ' ') taglio--;
+      if (taglio > pos) fine = taglio;
+    }
+    righe++;
+    pos = fine;
+    while (pos < len && testo[pos] == ' ') pos++;
+  }
+  if (righe == 0) righe = 1;
+  return righe;
+}
+
+// Estrae in "out" il contenuto della sola riga "rigaLocale" (0-based) del
+// testo avvolto, così disegnaPaginaLibro() può disegnare una riga alla volta
+// senza dover ricostruire l'intero avvolgimento ogni frame
+void estraiRigaTesto(const char* testo, int maxCaratteri, int rigaLocale, char* out, int outSize) {
+  int len = (int)strlen(testo);
+  int pos = 0;
+  int riga = 0;
+
+  while (pos < len) {
+    int fine = pos + maxCaratteri;
+    if (fine >= len) {
+      fine = len;
+    } else {
+      int taglio = fine;
+      while (taglio > pos && testo[taglio] != ' ') taglio--;
+      if (taglio > pos) fine = taglio;
+    }
+
+    if (riga == rigaLocale) {
+      int l = fine - pos;
+      if (l >= outSize) l = outSize - 1;
+      memcpy(out, testo + pos, l);
+      out[l] = '\0';
+      return;
+    }
+
+    pos = fine;
+    while (pos < len && testo[pos] == ' ') pos++;
+    riga++;
+  }
+  out[0] = '\0';
 }
 
 // Debounce / gestione pressione combinata
@@ -273,7 +485,7 @@ void loop() {
   if (modalitaSegretaAttiva) {
     // Nessuna via d'uscita da qui, nemmeno la combo dei due pulsanti:
     // l'unico modo per tornare al gioco normale è spegnere e riaccendere.
-    disegnaModalitaSegreta();
+    loopModalitaSegreta();
     return;
   }
 
@@ -1566,7 +1778,7 @@ void mostraBushTrovato() {
   //   display.drawBitmap(x, y, nome_bitmap, larghezza, altezza, SSD1306_WHITE);
   display.setTextSize(2);
   display.setCursor(10, 24);
-  display.print(F("BUSHED"));
+  display.print(F("TROVATO!"));
   mostraSchermo();
 }
 
@@ -1577,14 +1789,14 @@ void mostraFinaleAlternativo() {
   display.clearDisplay();
 
   display.setTextSize(2);
-  int larghezza1 = 6 * 2 * strlen("BUSH");
+  int larghezza1 = 6 * 2 * strlen("FINALE");
   display.setCursor((SCREEN_WIDTH - larghezza1) / 2, 16);
-  display.print(F("BUSH"));
+  display.print(F("FINALE"));
 
   display.setTextSize(1);
-  int larghezza2 = 6 * 1 * strlen("OFFED");
+  int larghezza2 = 6 * 1 * strlen("ALTERNATIVO");
   display.setCursor((SCREEN_WIDTH - larghezza2) / 2, 40);
-  display.print(F("OFFED"));
+  display.print(F("ALTERNATIVO"));
 
   mostraSchermo();
 }
