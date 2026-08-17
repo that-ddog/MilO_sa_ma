@@ -2,7 +2,7 @@
 /*
   =========================================================
   MILO SA, MA.. - Consolina minigiochi
-  ESP32-C3 Mini + OLED 128x64 I2C + 2 pulsanti
+  Seeeduino XIAO ESP32-S3 + OLED 128x64 I2C + 2 pulsanti
   =========================================================
   Macchina a stati:
   - Ogni minigioco è uno STATO
@@ -15,13 +15,13 @@
   - Adafruit GFX Library
   - Adafruit SSD1306
 
-  COLLEGAMENTI TIPICI ESP32-C3 Mini:
-  - OLED SDA  -> GPIO 6  (spostato da GPIO8: condivideva il pin col LED blu integrato)
-  - OLED SCL  -> GPIO 7  (spostato da GPIO9)
+  COLLEGAMENTI - Seeeduino XIAO ESP32-S3:
+  - OLED SDA  -> GPIO 5 (pin "SDA" di default sulla scheda)
+  - OLED SCL  -> GPIO 6 (pin "SCL" di default sulla scheda)
   - OLED VCC  -> 3V3
   - OLED GND  -> GND
-  - Pulsante 1 -> GPIO 4  e GND (INPUT_PULLUP)
-  - Pulsante 2 -> GPIO 5  e GND (INPUT_PULLUP)
+  - Pulsante 1 (sinistro) -> GPIO 8 e GND (INPUT_PULLUP)
+  - Pulsante 2 (destro)   -> GPIO 7 e GND (INPUT_PULLUP)
   =========================================================
 */
 
@@ -46,14 +46,14 @@ extern const int NUM_AFORISMI_MATADOR;
 #define SCREEN_ADDRESS 0x3C  // indirizzo I2C tipico (a volte 0x3D)
 
 // Pin I2C espliciti (non i default GPIO8/9, per evitare il conflitto col LED blu)
-#define I2C_SDA_PIN 6
-#define I2C_SCL_PIN 7
+#define I2C_SDA_PIN 5
+#define I2C_SCL_PIN 6
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ---------- CONFIGURAZIONE PULSANTI ----------
-#define BTN1_PIN 0
-#define BTN2_PIN 21
+#define BTN1_PIN 9  // sinistro
+#define BTN2_PIN 7  // destro
 
 // ---------- NUMERO DI MINIGIOCHI ----------
 #define NUM_MINIGIOCHI 5
@@ -1778,7 +1778,7 @@ void mostraBushTrovato() {
   //   display.drawBitmap(x, y, nome_bitmap, larghezza, altezza, SSD1306_WHITE);
   display.setTextSize(2);
   display.setCursor(10, 24);
-  display.print(F("TROVATO!"));
+  display.print(F("BUSHED!"));
   mostraSchermo();
 }
 
