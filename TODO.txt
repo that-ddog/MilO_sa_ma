@@ -2,7 +2,6 @@ Minigioco 1
 "HOW MANY PLANES?"
 
 	TODO
--rendi meno probabile l'impatto con l'antenna
 
 
 ________________________________________________________
@@ -11,9 +10,6 @@ Minigioco 2
 "PENTAGON DIAL"
 
 	TODO
--aggiungi easter eggs
-
-. va bene 14-6 per il passaggio dell'easter egg?
 
 ________________________________________________________
 
@@ -27,8 +23,6 @@ magari immagine a destra e a sinistra la scritta "YOU FOUND HIM"
 	TODO
 
 forse-cursore che segue un ciclo antiorario sugli oggetti
--aggiungi le immagini di bush
--fixa il numero di 1/6 per il finale alternativo
 
 ________________________________________________________
 
@@ -69,8 +63,6 @@ ________________________________________________________
 Minigioco fico
 -DOUBLE TOWER
 
--tutto
-
 ________________________________________________________
 
 
@@ -82,34 +74,4 @@ Qualche roba di complottista a cui puoi accedere tipo file desecretati
 Easter egg completo bro di tutti i minigiochi. e sblocchi la fottenza finale, che magari è il libro, magari no, magari il libro di mario, che milo non ha.
 
 Crea il logo di MilO_sa_ma
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

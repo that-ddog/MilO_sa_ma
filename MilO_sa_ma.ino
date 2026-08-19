@@ -2,7 +2,7 @@
 /*
   =========================================================
   MILO SA, MA.. - Consolina minigiochi
-  Seeeduino XIAO ESP32-S3 + OLED 128x64 I2C + 2 pulsanti
+  ESP32-C3 Super Mini + OLED 128x64 I2C + 2 pulsanti
   =========================================================
   Macchina a stati:
   - Ogni minigioco è uno STATO
@@ -15,13 +15,13 @@
   - Adafruit GFX Library
   - Adafruit SSD1306
 
-  COLLEGAMENTI - Seeeduino XIAO ESP32-S3:
-  - OLED SDA  -> GPIO 5 (pin "SDA" di default sulla scheda)
-  - OLED SCL  -> GPIO 6 (pin "SCL" di default sulla scheda)
+  COLLEGAMENTI - ESP32-C3 Super Mini:
+  - OLED SDA  -> GPIO 6 (spostato da GPIO8: condivideva il pin col LED blu integrato)
+  - OLED SCL  -> GPIO 7 (spostato da GPIO9)
   - OLED VCC  -> 3V3
   - OLED GND  -> GND
-  - Pulsante 1 (sinistro) -> GPIO 8 e GND (INPUT_PULLUP)
-  - Pulsante 2 (destro)   -> GPIO 7 e GND (INPUT_PULLUP)
+  - Pulsante 1 (sinistro) -> GPIO 0  e GND (INPUT_PULLUP)
+  - Pulsante 2 (destro)   -> GPIO 21 e GND (INPUT_PULLUP)
   =========================================================
 */
 
@@ -46,14 +46,14 @@ extern const int NUM_AFORISMI_MATADOR;
 #define SCREEN_ADDRESS 0x3C  // indirizzo I2C tipico (a volte 0x3D)
 
 // Pin I2C espliciti (non i default GPIO8/9, per evitare il conflitto col LED blu)
-#define I2C_SDA_PIN 5
-#define I2C_SCL_PIN 6
+#define I2C_SDA_PIN 6
+#define I2C_SCL_PIN 7
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ---------- CONFIGURAZIONE PULSANTI ----------
-#define BTN1_PIN 9  // sinistro
-#define BTN2_PIN 7  // destro
+#define BTN1_PIN 0  // sinistro
+#define BTN2_PIN 21 // destro
 
 // ---------- NUMERO DI MINIGIOCHI ----------
 #define NUM_MINIGIOCHI 5
@@ -342,6 +342,12 @@ float progressoResetDestra = 0;            // gradi accumulati a destra, verso l
 bool easterEgg1Attivo = false;
 bool easterEgg2Attivo = false;
 bool easterEgg3Attivo = false;
+bool easterEgg4Attivo = false;
+bool easterEgg5Attivo = false;
+unsigned long easterEgg5Inizio = 0;
+bool easterEgg6Attivo = false;
+long scrollLinea6 = 0;
+bool easterEgg7Attivo = false;
 
 // =========================================================
 //                      SETUP
@@ -708,6 +714,11 @@ void resetMinigiochi() {
   easterEgg1Attivo = false;
   easterEgg2Attivo = false;
   easterEgg3Attivo = false;
+  easterEgg4Attivo = false;
+  easterEgg5Attivo = false;
+  easterEgg6Attivo = false;
+  scrollLinea6 = 0;
+  easterEgg7Attivo = false;
 
   // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
   // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
@@ -1206,6 +1217,23 @@ void loopMinigioco2() {
     mostraEasterEgg3();
     return;
   }
+  if (easterEgg4Attivo) {
+    mostraEasterEgg4();
+    return;
+  }
+  if (easterEgg5Attivo) {
+    mostraEasterEgg5();
+    return;
+  }
+  if (easterEgg6Attivo) {
+    gestisciInputEasterEgg6();
+    disegnaEasterEgg6();
+    return;
+  }
+  if (easterEgg7Attivo) {
+    mostraEasterEgg7();
+    return;
+  }
 
   unsigned long ora = millis();
   if (pentagonUltimoAggiornamento == 0) pentagonUltimoAggiornamento = ora;
@@ -1308,6 +1336,10 @@ void registraGiro(int direzione) {
   controllaEasterEgg1();
   controllaEasterEgg2();
   controllaEasterEgg3();
+  controllaEasterEgg4();
+  controllaEasterEgg5();
+  controllaEasterEgg6();
+  controllaEasterEgg7();
   // TODO (futuro): eventuali altri controlli per nuovi easter egg vanno qui,
   // leggendo streakSinistra / streakDestra (ora persistenti tra una direzione e l'altra).
 }
@@ -1330,7 +1362,7 @@ void controllaEasterEgg2() {
 // EASTER EGG #3: combinazione 14 sinistra e 6 destra — mostra l'effetto "serpentifero"
 // (lo stesso di quando si abbatte l'antenna in HOW MANY PLANES?) al centro del pentagono.
 void controllaEasterEgg3() {
-  if (streakSinistra == 14 && streakDestra == 6) {
+  if (streakSinistra == 20 && streakDestra == 41) {
     attivaEasterEgg3();
   }
 }
@@ -1378,7 +1410,167 @@ void mostraEasterEgg2() {
 // (ruota e resta "viva" all'infinito), non un'immagine statica come gli altri due.
 void mostraEasterEgg3() {
   display.clearDisplay();
-  disegnaEsplosioneSerpentina(PENTAGON_CX, PENTAGON_CY, millis() - easterEgg3Inizio);
+  unsigned long trascorso = millis() - easterEgg3Inizio;
+
+  if (trascorso < 3000) {
+    disegnaBandieraAmericana(4, 1, 120, 30);
+    disegnaTestoCentrato4("CIA secret", 1, 40);
+    disegnaTestoCentrato4("files unlocked", 1, 52);
+  } else {
+    disegnaEsplosioneSerpentina(PENTAGON_CX, PENTAGON_CY, trascorso - 3000);
+  }
+
+  mostraSchermo();
+}
+
+// Bandiera americana semplificata: strisce orizzontali alternate + un
+// "cantone" (il riquadro in alto a sinistra) con qualche puntino a fare da stelle
+void disegnaBandieraAmericana(int x, int y, int w, int h) {
+  int numStrisce = 7;
+  int altezzaStriscia = h / numStrisce;
+  for (int i = 0; i < numStrisce; i++) {
+    if (i % 2 == 0) {
+      display.fillRect(x, y + i * altezzaStriscia, w, altezzaStriscia, SSD1306_WHITE);
+    }
+  }
+
+  int cantoneW = w * 2 / 5;
+  int cantoneH = altezzaStriscia * 4;
+  display.fillRect(x, y, cantoneW, cantoneH, SSD1306_BLACK); // assicura sia nero sotto
+  display.drawRect(x, y, cantoneW, cantoneH, SSD1306_WHITE);
+  for (int sx = 0; sx < 3; sx++) {
+    for (int sy = 0; sy < 2; sy++) {
+      int px = x + 3 + sx * (cantoneW - 6) / 2;
+      int py = y + 3 + sy * (cantoneH - 6);
+      display.drawPixel(px, py, SSD1306_WHITE);
+    }
+  }
+}
+
+// EASTER EGG #4: combinazione 14 sinistra e 6 destra — "AUGURI" / "TONY2MILLY"
+// su due righe, tutto lo schermo. Semplice testo, nessun collegamento con la
+// Modalità Segreta.
+void controllaEasterEgg4() {
+  if (streakSinistra == 14 && streakDestra == 6) {
+    attivaEasterEgg4();
+  }
+}
+
+void attivaEasterEgg4() {
+  easterEgg4Attivo = true;
+}
+
+void mostraEasterEgg4() {
+  display.clearDisplay();
+  disegnaTestoCentrato4("AUGURI", 2, 16);
+  disegnaTestoCentrato4("TONY2MILLY", 2, 36);
+  mostraSchermo();
+}
+
+// EASTER EGG #5: combinazione 21 sinistra e 12 destra — "AUGURI" / "DORIANA",
+// poi dopo 1 secondo la seconda riga cambia in "TONY2MILLY"
+void controllaEasterEgg5() {
+  if (streakSinistra == 21 && streakDestra == 12) {
+    attivaEasterEgg5();
+  }
+}
+
+void attivaEasterEgg5() {
+  easterEgg5Attivo = true;
+  easterEgg5Inizio = millis();
+}
+
+void mostraEasterEgg5() {
+  display.clearDisplay();
+  disegnaTestoCentrato4("AUGURI", 2, 16);
+  if (millis() - easterEgg5Inizio < 1000) {
+    disegnaTestoCentrato4("DORIANA", 2, 36);
+  } else {
+    disegnaTestoCentrato4("TONY2MILLY", 2, 36);
+  }
+  mostraSchermo();
+}
+
+// EASTER EGG #6: combinazione 100 sinistra e 100 destra — messaggio lungo,
+// sfogliabile esattamente come gli aforismi de "El Matador": destro scorre
+// giù, sinistro scorre su, tenendo premuto (stessa logica, stesse funzioni
+// di avvolgimento testo già usate per il libro).
+const char* EASTER_EGG6_TESTO =
+  "Complimenti per l'audacia. Vai da Marco e riferiscigli "
+  "la parola d'ordine 'OBAM SHINE', lui capira.";
+
+void controllaEasterEgg6() {
+  if (streakSinistra == 100 && streakDestra == 100) {
+    attivaEasterEgg6();
+  }
+}
+
+void attivaEasterEgg6() {
+  easterEgg6Attivo = true;
+  scrollLinea6 = 0;
+}
+
+void gestisciInputEasterEgg6() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+  static unsigned long prossimoScroll = 0;
+
+  bool btn1 = digitalRead(BTN1_PIN); // sinistro = scorri su
+  bool btn2 = digitalRead(BTN2_PIN); // destro = scorri giù
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+  unsigned long ora = millis();
+
+  if (!entrambiPremuti) {
+    int righeTotali = contaRigheTotali(EASTER_EGG6_TESTO, LIBRO_MAX_CARATTERI);
+    if (btn1 == LOW) {
+      if (prevBtn1 == HIGH || ora >= prossimoScroll) {
+        if (scrollLinea6 > 0) scrollLinea6--;
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    } else if (btn2 == LOW) {
+      if (prevBtn2 == HIGH || ora >= prossimoScroll) {
+        if (scrollLinea6 < righeTotali - 1) scrollLinea6++;
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    }
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+void disegnaEasterEgg6() {
+  display.clearDisplay();
+  display.setTextSize(1);
+
+  int righeTotali = contaRigheTotali(EASTER_EGG6_TESTO, LIBRO_MAX_CARATTERI);
+  char buf[24];
+  for (int r = 0; r < LIBRO_RIGHE_VISIBILI; r++) {
+    int rigaLocale = (int)scrollLinea6 + r;
+    if (rigaLocale >= righeTotali) break;
+    estraiRigaTesto(EASTER_EGG6_TESTO, LIBRO_MAX_CARATTERI, rigaLocale, buf, sizeof(buf));
+    display.setCursor(2, 2 + r * 8);
+    display.print(buf);
+  }
+
+  mostraSchermo();
+}
+
+// EASTER EGG #7: combinazione 29 sinistra e 6 destra — "AUGURI" / "BOSS"
+void controllaEasterEgg7() {
+  if (streakSinistra == 29 && streakDestra == 6) {
+    attivaEasterEgg7();
+  }
+}
+
+void attivaEasterEgg7() {
+  easterEgg7Attivo = true;
+}
+
+void mostraEasterEgg7() {
+  display.clearDisplay();
+  disegnaTestoCentrato4("AUGURI", 2, 16);
+  disegnaTestoCentrato4("BOSS", 2, 36);
   mostraSchermo();
 }
 
