@@ -9,7 +9,7 @@
 // lasciati fedeli all'autore e non corretti.
 
 const char* elMatadorAforismi[] = {
-  "Capitolo 1: Il Mattatore"
+  "Capitolo 1: Il Mattatore",
   "Mario in sala prove: \"Ricordati che se dura piu di 4 minuti (pausa ad effetto) non e un uomo\"",
   "\"Ti faresti circoncidere per l'amore della tua vita?\"",
   "\"Non voglio subire il peso delle aspettative, gia col sesso...\"",
@@ -150,7 +150,7 @@ const char* elMatadorAforismi[] = {
   "Mario a Ludovica: \"Fortuna che sono l'unico femminista d'Italia e quindi ti lascio cucinare\"",
   "> Mario ridacchia da solo alla sue battute > Lo guardo male Mario: \"Vedila cosi di solito quando lo faccio sono da solo, come col sesso\"",
   "Ludo: \"Quindi adesso dovrai fingere il mal di testa\" Mario: \"Sono abituato a fingere per evitare il sesso. Come ha fatto quella a credere che avessi il ciclo ancora non lo so.\"",
-  "Mio fratello parlando del Nintendo switch: \"Oddio ma i joystick sono minuscoliiiii!!!\" Mario: \"A me sembrano giganti...\" ^risate generali^",
+  "Mio fratello parlando del Nintendo switch: \"Oddio ma i joystick sono minuscoliiiii!!!\" Mario: \"A me sembrano giganti...\" ^risate generali^. Nota dell'editore dell'edizione digitale: questa sicuro l'ha scritta tuc perchè non fa ridere a un cazzo e ci sta il fratello frocio di mezzo (che saluto e che abbraccio)",
   "Tuc: \"Davvero state per fare un poker clandestino?\" Fabri: \"Eddai in 5 e meglio\" Mario: \"..come il sess- no aspetta...\"",
   "Marco: \"Le mie scarpe nike mi alzano di 2 cm, che e tantissimo diciamolo\" Mario: \"Fanno anche i preservativi della Nike?\"",
   ">Mario scende a comprare una cipolla e risale dopo due minuti Mario: \"Il fruttivendolo era chiuso\" Ludo: \"E infatti ci hai messo troppo poco\" Mario: \"Me lo dicono in molte\"",

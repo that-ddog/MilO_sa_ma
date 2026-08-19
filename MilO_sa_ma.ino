@@ -35,6 +35,10 @@
 extern const unsigned char obama_obamu[];
 // Logo di apertura (128x64), definito nel tab "uiramado.ino"
 extern const unsigned char My_bitmap_uiramado[];
+// Logo di chiusura sequenza avvio (128x64), definito nel tab "Logo.ino"
+extern const unsigned char My_bitmap_milosama_logo[];
+// Bitmap del nuovo easter egg (128x64), definita nel tab "sadda.ino"
+extern const unsigned char My_bitmap_sadda[];
 // Testi del libro "El Matador", definiti nel tab "Mata.ino"
 extern const char* elMatadorAforismi[];
 extern const int NUM_AFORISMI_MATADOR;
@@ -348,6 +352,7 @@ unsigned long easterEgg5Inizio = 0;
 bool easterEgg6Attivo = false;
 long scrollLinea6 = 0;
 bool easterEgg7Attivo = false;
+bool easterEgg8Attivo = false;
 
 // =========================================================
 //                      SETUP
@@ -371,7 +376,7 @@ void mostraSchermo() {
 // 3) Nello spazio liberato a sinistra compare "uiramado" / "productions" su
 //    due righe, lettera per lettera, una ogni 250ms
 // 4) Resta ferma così per 2s
-// 5) Schermo nero, poi "MilO sa, ma.." centrata (schermata già esistente)
+// 5) Schermo nero, poi il logo per 5 secondi (al posto della vecchia scritta testuale)
 void animazioneAvvio() {
   const int LOGO_W = 128;
   const int LOGO_H = 64;
@@ -445,17 +450,13 @@ void animazioneAvvio() {
   // 4) Resta ferma così per 2 secondi
   delay(2000);
 
-  // 5) Schermo nero, poi "MilO sa, ma.." centrata
+  // 5) Schermo nero, poi il logo per 5 secondi (al posto della vecchia scritta)
   display.clearDisplay();
   mostraSchermo();
   delay(300);
 
   display.clearDisplay();
-  display.setTextSize(1);
-  const char* titoloFinale = "MilO sa, ma..";
-  int larghezzaTitolo = 6 * (int)strlen(titoloFinale);
-  display.setCursor((SCREEN_WIDTH - larghezzaTitolo) / 2, (SCREEN_HEIGHT - 8) / 2);
-  display.print(titoloFinale);
+  display.drawBitmap(0, 0, My_bitmap_milosama_logo, 128, 64, SSD1306_WHITE);
   mostraSchermo();
   delay(5000);
 }
@@ -719,6 +720,7 @@ void resetMinigiochi() {
   easterEgg6Attivo = false;
   scrollLinea6 = 0;
   easterEgg7Attivo = false;
+  easterEgg8Attivo = false;
 
   // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
   // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
@@ -1234,6 +1236,10 @@ void loopMinigioco2() {
     mostraEasterEgg7();
     return;
   }
+  if (easterEgg8Attivo) {
+    mostraEasterEgg8();
+    return;
+  }
 
   unsigned long ora = millis();
   if (pentagonUltimoAggiornamento == 0) pentagonUltimoAggiornamento = ora;
@@ -1340,6 +1346,7 @@ void registraGiro(int direzione) {
   controllaEasterEgg5();
   controllaEasterEgg6();
   controllaEasterEgg7();
+  controllaEasterEgg8();
   // TODO (futuro): eventuali altri controlli per nuovi easter egg vanno qui,
   // leggendo streakSinistra / streakDestra (ora persistenti tra una direzione e l'altra).
 }
@@ -1438,11 +1445,18 @@ void disegnaBandieraAmericana(int x, int y, int w, int h) {
   int cantoneH = altezzaStriscia * 4;
   display.fillRect(x, y, cantoneW, cantoneH, SSD1306_BLACK); // assicura sia nero sotto
   display.drawRect(x, y, cantoneW, cantoneH, SSD1306_WHITE);
-  for (int sx = 0; sx < 3; sx++) {
-    for (int sy = 0; sy < 2; sy++) {
-      int px = x + 3 + sx * (cantoneW - 6) / 2;
-      int py = y + 3 + sy * (cantoneH - 6);
-      display.drawPixel(px, py, SSD1306_WHITE);
+  // Griglia di stelline più fitta di prima, con le righe alterne leggermente
+  // sfalsate per dare un'idea più "vera" del pattern a stelle della bandiera
+  const int stelleColonne = 5;
+  const int stelleRighe = 3;
+  for (int sy = 0; sy < stelleRighe; sy++) {
+    int offsetRiga = (sy % 2 == 1) ? (cantoneW - 6) / (stelleColonne * 2) : 0;
+    for (int sx = 0; sx < stelleColonne; sx++) {
+      int px = x + 3 + offsetRiga + sx * (cantoneW - 6) / (stelleColonne - 1);
+      int py = y + 3 + sy * (cantoneH - 6) / (stelleRighe - 1);
+      if (px < x + cantoneW - 1) {
+        display.drawPixel(px, py, SSD1306_WHITE);
+      }
     }
   }
 }
@@ -1482,12 +1496,18 @@ void attivaEasterEgg5() {
 
 void mostraEasterEgg5() {
   display.clearDisplay();
-  disegnaTestoCentrato4("AUGURI", 2, 16);
-  if (millis() - easterEgg5Inizio < 1000) {
+  unsigned long trascorso = millis() - easterEgg5Inizio;
+
+  if (trascorso < 1500) {
+    disegnaTestoCentrato4("AUGURI", 2, 16);
     disegnaTestoCentrato4("DORIANA", 2, 36);
+  } else if (trascorso < 2500) {
+    disegnaTestoCentrato4("U CAZZ", 2, 26);
   } else {
+    disegnaTestoCentrato4("AUGURI", 2, 16);
     disegnaTestoCentrato4("TONY2MILLY", 2, 36);
   }
+
   mostraSchermo();
 }
 
@@ -1571,6 +1591,24 @@ void mostraEasterEgg7() {
   display.clearDisplay();
   disegnaTestoCentrato4("AUGURI", 2, 16);
   disegnaTestoCentrato4("BOSS", 2, 36);
+  mostraSchermo();
+}
+
+// EASTER EGG #8: combinazione 13 sinistra e 12 destra — mostra a schermo
+// intero la bitmap "sadda" (128x64), definita nel tab sadda.ino
+void controllaEasterEgg8() {
+  if (streakSinistra == 13 && streakDestra == 12) {
+    attivaEasterEgg8();
+  }
+}
+
+void attivaEasterEgg8() {
+  easterEgg8Attivo = true;
+}
+
+void mostraEasterEgg8() {
+  display.clearDisplay();
+  display.drawBitmap(0, 0, My_bitmap_sadda, 128, 64, SSD1306_WHITE);
   mostraSchermo();
 }
 
@@ -1737,10 +1775,12 @@ void loopMinigioco3() {
       disegnaScenaCespugli();
       mostraSchermo();
       if (ora - bandieraInizio >= BUSH_BANDIERA_DURATA) {
-        // Una volta su 6, finale a sorpresa: il cespuglio esplode anche dopo
-        // la bandierina, poi (dopo una pausa) compare l'effetto "serpentifero"
-        // sul punto del cespuglio, prima della schermata finale alternativa.
-        if (random(0, 6) == 0) {
+        // Finale a sorpresa: scatta solo se tutti gli altri 5 cespugli erano
+        // già stati distrutti PRIMA di trovare quello giusto (quindi il
+        // bersaglio era per forza l'ultimo rimasto). Se invece lo becchi
+        // prima di aver eliminato tutti gli altri, il gioco finisce
+        // "canonicamente" con la schermata normale.
+        if (tuttiGliAltriCespugliDistrutti()) {
           bushDistrutto[bushBersaglio] = true;
           statoDopoEsplosione = BUSH_SERPENTINA;
           statoBush3 = BUSH_ESPLOSIONE;
@@ -1813,6 +1853,16 @@ void iniziaNuovaCacciaCespugli() {
     bushDistrutto[i] = false;
   }
   statoBush3 = BUSH_ATTESA;
+}
+
+// True se tutti i cespugli TRANNE il bersaglio sono già stati distrutti —
+// cioè il bersaglio, quando lo colpisci, è l'ultimo rimasto in piedi.
+bool tuttiGliAltriCespugliDistrutti() {
+  for (int i = 0; i < BUSH_COUNT; i++) {
+    if (i == bushBersaglio) continue;
+    if (!bushDistrutto[i]) return false;
+  }
+  return true;
 }
 
 // Calcola la posizione a schermo (con l'ondeggiamento del vento incluso) del
