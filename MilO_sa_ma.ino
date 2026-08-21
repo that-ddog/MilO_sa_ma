@@ -41,6 +41,9 @@ extern const unsigned char My_bitmap_milosama_logo[];
 extern const unsigned char My_bitmap_sadda[];
 // Testi del libro "El Matador", definiti nel tab "Mata.ino"
 extern const char* elMatadorAforismi[];
+// Testo de "Il Cinque Maggio" di Manzoni, definito nel tab "5ma.ino"
+extern const char* poesiaCinqueMaggio[];
+extern const int NUM_RIGHE_POESIA;
 extern const int NUM_AFORISMI_MATADOR;
 
 // ---------- CONFIGURAZIONE SCHERMO ----------
@@ -353,6 +356,8 @@ bool easterEgg6Attivo = false;
 long scrollLinea6 = 0;
 bool easterEgg7Attivo = false;
 bool easterEgg8Attivo = false;
+bool easterEgg9Attivo = false;
+long scrollLinea9 = 0;
 
 // =========================================================
 //                      SETUP
@@ -364,6 +369,33 @@ bool easterEgg8Attivo = false;
 void mostraSchermo() {
   display.drawFastHLine(0, SCREEN_HEIGHT - 1, SCREEN_WIDTH, SSD1306_BLACK);
   display.display();
+}
+
+// Rileva un doppio tap veloce sul tasto destro (due pressioni entro
+// FINESTRA_DOPPIO_TAP l'una dall'altra). Usata dalle schermate di game over
+// di HOW MANY PLANES?, BUSH HUNT, 911 DOME e DOUBLE TOWER BUILDER per
+// permettere di ricominciare subito una nuova partita, senza dover fare il
+// giro di tutti i minigiochi con la combo dei due pulsanti.
+bool rilevaDoppioTapDestro() {
+  static bool prevBtn2 = HIGH;
+  static unsigned long ultimoTap = 0;
+  const unsigned long FINESTRA_DOPPIO_TAP = 350; // ms
+
+  bool btn2 = digitalRead(BTN2_PIN);
+  bool doppioTap = false;
+
+  if (prevBtn2 == HIGH && btn2 == LOW) {
+    unsigned long ora = millis();
+    if (ora - ultimoTap <= FINESTRA_DOPPIO_TAP) {
+      doppioTap = true;
+      ultimoTap = 0; // evita che una terza pressione ravvicinata ri-triggeri
+    } else {
+      ultimoTap = ora;
+    }
+  }
+
+  prevBtn2 = btn2;
+  return doppioTap;
 }
 
 // =========================================================
@@ -509,16 +541,16 @@ void loop() {
       loopMinigioco1();
       break;
     case MINIGIOCO_2:
-      loopMinigioco2();
-      break;
-    case MINIGIOCO_3:
       loopMinigioco3();
       break;
-    case MINIGIOCO_4:
+    case MINIGIOCO_3:
       loopMinigioco4();
       break;
-    case MINIGIOCO_5:
+    case MINIGIOCO_4:
       loopMinigioco5();
+      break;
+    case MINIGIOCO_5:
+      loopMinigioco2();
       break;
   }
 }
@@ -551,27 +583,27 @@ void gestisciCambioStato() {
 // dove va il taglio, utile per nomi di più di due parole tipo "HOW MANY PLANES?")
 const char* nomiMinigiochiRiga1[NUM_MINIGIOCHI] = {
   "HOW MANY",
-  "PENTAGON",
   "BUSH",
   "911",
-  "DOUBLE"
+  "DOUBLE",
+  "PENTAGON"
 };
 const char* nomiMinigiochiRiga2[NUM_MINIGIOCHI] = {
   "PLANES?",
-  "DIAL",
   "HUNT",
   "DOME",
-  "TOWER"
+  "TOWER",
+  "DIAL"
 };
 // Terza riga opzionale: stringa vuota = titolo su due righe come al solito.
-// Usata solo dal minigioco 5, per spezzare "DOUBLE TOWER BUILDER" su tre
-// parole corte invece di due lunghe, così può restare a dimensione grande.
+// Usata solo da Double Tower Builder, per spezzare "DOUBLE TOWER BUILDER" su
+// tre parole corte invece di due lunghe, così può restare a dimensione grande.
 const char* nomiMinigiochiRiga3[NUM_MINIGIOCHI] = {
   "",
   "",
   "",
-  "",
-  "BUILDER"
+  "BUILDER",
+  ""
 };
 
 void mostraTitoloMinigioco(StatoGioco stato) {
@@ -721,6 +753,8 @@ void resetMinigiochi() {
   scrollLinea6 = 0;
   easterEgg7Attivo = false;
   easterEgg8Attivo = false;
+  easterEgg9Attivo = false;
+  scrollLinea9 = 0;
 
   // Bush Hunt: ad ogni cambio di minigioco (sia entrando che uscendo) parte
   // una nuova ricerca con un nuovo cespuglio bersaglio scelto a caso.
@@ -753,6 +787,13 @@ void loopMinigioco1() {
   unsigned long ora = millis();
   if (ora - ultimoFrameM1 < FRAME_INTERVAL_M1) return;
   ultimoFrameM1 = ora;
+
+  // Partita finita (entrambi i palazzi già crollati): doppio tap veloce sul
+  // destro per ricominciare subito una nuova partita
+  if (secondoCrolloFine != 0 && rilevaDoppioTapDestro()) {
+    iniziaPalazzi();
+    return;
+  }
 
   gestisciInputAereo();
   aggiornaAereo(ora);
@@ -1190,7 +1231,7 @@ const int PENTAGON_CX = 64;   // centro orizzontale schermo
 const int PENTAGON_CY = 36;   // leggermente sotto il centro verticale (lascia spazio al titolo iniziale)
 const int PENTAGON_R = 22;    // raggio del pentagono
 const int PENTAGON_SPESSORE = 10; // spessore del contorno in pixel
-const float PENTAGON_VELOCITA_GRADI_SEC = 360.0; // velocità di rotazione (gradi al secondo) — 1 giro/sec
+const float PENTAGON_VELOCITA_GRADI_SEC = 720.0; // velocità di rotazione (gradi al secondo) — 2 giri/sec
 
 float pentagonAngolo = 0;                 // angolo corrente di disegno (gradi, può crescere/scendere senza limiti)
 // pentagonUltimoAggiornamento è dichiarata in cima al file (serve anche a resetMinigiochi())
@@ -1238,6 +1279,11 @@ void loopMinigioco2() {
   }
   if (easterEgg8Attivo) {
     mostraEasterEgg8();
+    return;
+  }
+  if (easterEgg9Attivo) {
+    gestisciInputEasterEgg9();
+    disegnaEasterEgg9();
     return;
   }
 
@@ -1347,6 +1393,8 @@ void registraGiro(int direzione) {
   controllaEasterEgg6();
   controllaEasterEgg7();
   controllaEasterEgg8();
+  controllaEasterEgg9();
+  controllaEasterEgg10();
   // TODO (futuro): eventuali altri controlli per nuovi easter egg vanno qui,
   // leggendo streakSinistra / streakDestra (ora persistenti tra una direzione e l'altra).
 }
@@ -1612,6 +1660,84 @@ void mostraEasterEgg8() {
   mostraSchermo();
 }
 
+// EASTER EGG #9: combinazione 5 sinistra e 5 destra — "Il Cinque Maggio" di
+// Manzoni, sfogliabile esattamente come gli aforismi de El Matador (destro
+// scorre giù, sinistro scorre su, tenendo premuto). A differenza del libro,
+// qui ogni riga è già pronta per lo schermo (pre-impaginata in 5ma.ino), quindi
+// la lettura si limita a indicizzare l'array, senza bisogno di word-wrap.
+void controllaEasterEgg9() {
+  if (streakSinistra == 5 && streakDestra == 5) {
+    attivaEasterEgg9();
+  }
+}
+
+void attivaEasterEgg9() {
+  easterEgg9Attivo = true;
+  scrollLinea9 = 0;
+}
+
+void gestisciInputEasterEgg9() {
+  static bool prevBtn1 = HIGH;
+  static bool prevBtn2 = HIGH;
+  static unsigned long prossimoScroll = 0;
+
+  bool btn1 = digitalRead(BTN1_PIN); // sinistro = scorri su
+  bool btn2 = digitalRead(BTN2_PIN); // destro = scorri giù
+  bool entrambiPremuti = (btn1 == LOW && btn2 == LOW);
+  unsigned long ora = millis();
+
+  if (!entrambiPremuti) {
+    if (btn1 == LOW) {
+      if (prevBtn1 == HIGH || ora >= prossimoScroll) {
+        if (scrollLinea9 > 0) scrollLinea9--;
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    } else if (btn2 == LOW) {
+      if (prevBtn2 == HIGH || ora >= prossimoScroll) {
+        if (scrollLinea9 < NUM_RIGHE_POESIA - 1) scrollLinea9++;
+        prossimoScroll = ora + LIBRO_SCROLL_INTERVALLO;
+      }
+    }
+  }
+
+  prevBtn1 = btn1;
+  prevBtn2 = btn2;
+}
+
+void disegnaEasterEgg9() {
+  display.clearDisplay();
+  display.setTextSize(1);
+
+  for (int r = 0; r < LIBRO_RIGHE_VISIBILI; r++) {
+    int idx = (int)scrollLinea9 + r;
+    if (idx >= NUM_RIGHE_POESIA) break;
+    display.setCursor(2, 2 + r * 8);
+    display.print(poesiaCinqueMaggio[idx]);
+  }
+
+  mostraSchermo();
+}
+
+// SCORCIATOIA SVILUPPATORE (non un vero easter egg "completo"): combinazione
+// 13 sinistra e 43 destra — segna all'istante tutti i passaggi come già
+// fatti e salta dritto alla Modalità Segreta, saltando anche i 2s di
+// annuncio, per poter controllare/testare il libro velocemente senza dover
+// rifare ogni volta tutta la sequenza dei 5 easter egg completi.
+void controllaEasterEgg10() {
+  if (streakSinistra == 13 && streakDestra == 43) {
+    attivaEasterEgg10();
+  }
+}
+
+void attivaEasterEgg10() {
+  for (int i = 0; i < NUM_MINIGIOCHI; i++) {
+    serpentinaVista[i] = true;
+  }
+  modalitaSegretaAttiva = true;
+  modalitaSegretaInizio = millis() - MS_DURATA_ANNUNCIO - 1; // salta l'annuncio
+  scrollLinea = -1; // parte dalla copertina, come nel percorso normale
+}
+
 void disegnaPentagono() {
   display.clearDisplay();
 
@@ -1724,10 +1850,12 @@ void loopMinigioco3() {
   switch (statoBush3) {
     case BUSH_TROVATO:
       mostraBushTrovato(); // congelato finché non si cambia minigioco
+      if (rilevaDoppioTapDestro()) iniziaNuovaCacciaCespugli();
       break;
 
     case BUSH_TROVATO_ALT:
       mostraFinaleAlternativo(); // congelato finché non si cambia minigioco
+      if (rilevaDoppioTapDestro()) iniziaNuovaCacciaCespugli();
       break;
 
     case BUSH_MIRA:
@@ -2259,7 +2387,12 @@ void aggiornaGioco4(unsigned long ora) {
 
     case G4_SCHIANTO_MACERIE:
     case G4_VITTORIA:
-      break; // stati finali, congelati (fino al cambio minigioco)
+      // Stati finali, congelati (fino al cambio minigioco) — a meno di un
+      // doppio tap veloce sul destro, che fa ripartire subito una nuova partita.
+      if (rilevaDoppioTapDestro()) {
+        iniziaGioco4();
+      }
+      break;
   }
 }
 
@@ -2547,8 +2680,13 @@ void aggiornaGioco5(unsigned long ora) {
       statoGioco5 = G5_FINE;
       fine5Inizio = ora;
     }
+  } else if (statoGioco5 == G5_FINE) {
+    // Stato finale, congelato (a parte l'eventuale serpentina animata) — a
+    // meno di un doppio tap veloce sul destro, che fa ripartire una nuova partita.
+    if (rilevaDoppioTapDestro()) {
+      iniziaGioco5();
+    }
   }
-  // G5_FINE: stato finale, congelato (a parte l'eventuale serpentina animata)
 }
 
 void disegnaScenaGioco5() {
